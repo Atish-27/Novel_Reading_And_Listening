@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="pitch-black" data-font="merriweather">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Novel Reader Studio (Intel GPU Neural Engine)</title>
+
+<!-- Fonts -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=EB+Garamond:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600&family=Lora:ital,wght@0,400;0,600;1,400&family=Merriweather:ital,wght@0,300;0,400;0,700;1,300&family=Nunito:wght@400;600&family=Open+Sans:wght@400;600&family=Playfair+Display:ital,wght@0,600;1,400&family=Roboto+Slab:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
+
+<style>
+  :root {
+    --font-size: 19px;
+    --line-height: 1.85;
+    --max-w: 800px;
+  }
+
+  /* 5 Chroma Dark Themes */
+  [data-theme="pitch-black"] {
+    --bg: #000000; --surface: #101010; --surface-border: #222222;
+    --text: #d8d8d8; --text-muted: #757575; --accent: #d4a373;
+    --highlight: rgba(212, 163, 115, 0.28); --flagged-bg: rgba(220, 38, 38, 0.22);
+  }
+  [data-theme="midnight-blue"] {
+    --bg: #0b0f19; --surface: #131b2e; --surface-border: #1f2d4d;
+    --text: #cbd5e1; --text-muted: #64748b; --accent: #38bdf8;
+    --highlight: rgba(56, 189, 248, 0.25); --flagged-bg: rgba(239, 68, 68, 0.22);
+  }
+  [data-theme="warm-amber"] {
+    --bg: #15120e; --surface: #221c16; --surface-border: #382e24;
+    --text: #e6dfd5; --text-muted: #8c8273; --accent: #f59e0b;
+    --highlight: rgba(245, 158, 11, 0.25); --flagged-bg: rgba(220, 38, 38, 0.24);
+  }
+  [data-theme="emerald-dusk"] {
+    --bg: #061410; --surface: #0c241d; --surface-border: #164034;
+    --text: #d1fae5; --text-muted: #6ee7b7; --accent: #10b981;
+    --highlight: rgba(16, 185, 129, 0.28); --flagged-bg: rgba(239, 68, 68, 0.24);
+  }
+  [data-theme="amethyst-night"] {
+    --bg: #120b18; --surface: #1e1328; --surface-border: #332044;
+    --text: #e9d5ff; --text-muted: #a855f7; --accent: #c084fc;
+    --highlight: rgba(192, 132, 252, 0.28); --flagged-bg: rgba(244, 63, 94, 0.24);
+  }
+
+  /* 10 Font Types */
+  [data-font="merriweather"] { font-family: 'Merriweather', Georgia, serif; }
+  [data-font="lora"] { font-family: 'Lora', serif; }
+  [data-font="garamond"] { font-family: 'EB Garamond', serif; }
+  [data-font="sourceserif"] { font-family: 'Source Serif 4', serif; }
+  [data-font="playfair"] { font-family: 'Playfair Display', serif; }
+  [data-font="cinzel"] { font-family: 'Cinzel', serif; }
+  [data-font="robotoslab"] { font-family: 'Roboto Slab', serif; }
+  [data-font="inter"] { font-family: 'Inter', sans-serif; }
+  [data-font="nunito"] { font-family: 'Nunito', sans-serif; }
+  [data-font="opensans"] { font-family: 'Open Sans', sans-serif; }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    min-height: 100vh; display: flex; flex-direction: column;
+    transition: background 0.25s ease, color 0.25s ease;
+  }
+
+  header {
+    position: sticky; top: 0; z-index: 100;
+    background: var(--surface); border-bottom: 1px solid var(--surface-border);
+    padding: 10px 20px; display: flex; flex-wrap: wrap; align-items: center;
+    justify-content: space-between; gap: 12px; box-shadow: 0 4px 14px rgba(0,0,0,0.4);
+  }
+  .controls-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  button, select, label.btn-label {
+    background: var(--bg); color: var(--text); border: 1px solid var(--surface-border);
+    padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 600;
+    cursor: pointer; transition: all 0.2s;
+  }
+  button:hover, label.btn-label:hover { border-color: var(--accent); color: var(--accent); }
+  button.active { background: var(--accent); color: #000; border-color: var(--accent); }
+
+  main {
+    flex: 1; width: 100%; max-width: var(--max-w);
+    margin: 30px auto; padding: 0 24px 140px 24px;
+    font-size: var(--font-size); line-height: var(--line-height);
+  }
+  .chapter-heading {
+    margin-bottom: 36px; padding-bottom: 16px;
+    border-bottom: 2px solid var(--surface-border);
+    color: var(--accent); font-size: 1.45em; font-weight: 700;
+  }
+  p.novel-line {
+    margin-bottom: 1.4em; padding: 6px 12px; border-radius: 6px;
+    cursor: default; transition: background 0.15s ease;
+  }
+  body.flag-mode-active p.novel-line { cursor: pointer; }
+  body.flag-mode-active p.novel-line:hover { outline: 2px dashed var(--accent); }
+  p.novel-line.flagged { border-left: 4px solid #ef4444; background: var(--flagged-bg); }
+  p.novel-line.speaking-active { background: var(--highlight); border-left: 4px solid var(--accent); }
+
+  .audio-bar {
+    position: fixed; bottom: 0; left: 0; right: 0;
+    background: var(--surface); border-top: 1px solid var(--surface-border);
+    padding: 10px 20px; display: flex; align-items: center; justify-content: center;
+    gap: 14px; z-index: 100; box-shadow: 0 -4px 18px rgba(0,0,0,0.5);
+  }
+  .status-tag { font-size: 12px; color: var(--accent); font-weight: bold; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="controls-group">
+    <label class="btn-label">
+      📁 Open Novel Folder
+      <input type="file" id="folderPicker" webkitdirectory directory multiple style="display: none;">
+    </label>
+    <select id="chapterDropdown"><option>Choose Chapter...</option></select>
+    <button id="prevBtn">◀ Prev</button>
+    <button id="nextBtn">Next ▶</button>
+  </div>
+
+  <div class="controls-group">
+    <select id="themeSelector">
+      <option value="pitch-black">Pitch Black</option>
+      <option value="midnight-blue">Midnight Blue</option>
+      <option value="warm-amber">Warm Amber</option>
+      <option value="emerald-dusk">Emerald Dusk</option>
+      <option value="amethyst-night">Amethyst Night</option>
+    </select>
+
+    <select id="fontSelector">
+      <option value="merriweather">Merriweather</option>
+      <option value="lora">Lora</option>
+      <option value="garamond">EB Garamond</option>
+      <option value="sourceserif">Source Serif</option>
+      <option value="playfair">Playfair</option>
+      <option value="cinzel">Cinzel</option>
+      <option value="robotoslab">Roboto Slab</option>
+      <option value="inter">Inter</option>
+      <option value="nunito">Nunito</option>
+      <option value="opensans">Open Sans</option>
+    </select>
+
+    <button id="sizeDown">A-</button>
+    <button id="sizeUp">A+</button>
+    <button id="flagToolBtn" title="Pinpoint last read line">🚩 Flag Line</button>
+  </div>
+</header>
+
+<main id="contentArea">
+  <div class="chapter-heading" id="chapTitle">Open a novel folder to start</div>
+  <div id="linesContainer"></div>
+</main>
+
+<div class="audio-bar">
+  <span class="status-tag" id="engineStatus">GPU: Ready</span>
+  <button id="ttsSkipBack">⏪ -10s</button>
+  <button id="ttsPlayBtn">⚡ Load AI Voice</button>
+  <button id="ttsSkipForward">⏩ +10s</button>
+  <select id="voicePersona">
+    <option value="en-US-JennyNeural">Jenny (Expressive & Emotive - US)</option>
+    <option value="en-US-AriaNeural">Aria (Dynamic & Storyteller - US)</option>
+    <option value="en-US-AnaNeural">Ana (Youthful & Sweet - US)</option>
+    <option value="en-GB-SoniaNeural">Sonia (Elegant & Clear - UK)</option>
+    <option value="en-GB-LibbyNeural">Libby (Warm & Engaging - UK)</option>
+  </select>
+</div>
+
+<script>
+let chapters = [];
+  let currentChapterIndex = -1;
+  let novelName = "DefaultNovel";
+  let flagMode = false;
+  let fontSize = 19;
+
+  let lineNodes = [];
+  let activeLineIdx = 0;
+  let isPlaying = false;
+  let currentAudio = null;
+
+  const statusEl = document.getElementById('engineStatus');
+  const playBtn = document.getElementById('ttsPlayBtn');
+  const voiceSelect = document.getElementById('voicePersona');
+
+  // Status indicator for Edge Neural TTS
+  statusEl.textContent = "Engine: Azure Neural Voices (Edge TTS)";
+  playBtn.textContent = "▶ Read Chapter";
+
+  async function playCurrentLine() {
+    if (!isPlaying || activeLineIdx >= lineNodes.length) {
+      stopAudio();
+      return;
+    }
+
+    // Highlight line & scroll
+    lineNodes.forEach(el => el.classList.remove('speaking-active'));
+    const currentLine = lineNodes[activeLineIdx];
+    currentLine.classList.add('speaking-active');
+    currentLine.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+    // Sanitize text
+    let textToRead = currentLine.textContent.trim().replace(/[\[\]{}()]/g, '').trim();
+
+    // Skip empty lines or pure punctuation
+    if (!textToRead || !/[a-zA-Z0-9]/.test(textToRead)) {
+      activeLineIdx++;
+      playCurrentLine();
+      return;
+    }
+
+    statusEl.textContent = "Streaming Neural Audio...";
+
+    try {
+      const selectedVoice = voiceSelect.value;
+      const res = await fetch("http://localhost:5005/synthesize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: textToRead,
+          voice: selectedVoice
+        })
+      });
+
+      if (!res.ok) {
+        throw new Error(`TTS server error: ${res.statusText}`);
+      }
+
+      const blob = await res.blob();
+      const audioUrl = URL.createObjectURL(blob);
+
+      if (currentAudio) {
+        currentAudio.pause();
+        currentAudio = null;
+      }
+
+      currentAudio = new Audio(audioUrl);
+      statusEl.textContent = `Speaking (${selectedVoice.split('-')[2] || 'Neural'})...`;
+
+      currentAudio.onended = () => {
+        URL.revokeObjectURL(audioUrl);
+        if (isPlaying) {
+          activeLineIdx++;
+          playCurrentLine();
+        }
+      };
+
+      currentAudio.onerror = (err) => {
+        URL.revokeObjectURL(audioUrl);
+        console.warn("Audio playback error:", err);
+        if (isPlaying) {
+          activeLineIdx++;
+          playCurrentLine();
+        }
+      };
+
+      await currentAudio.play();
+    } catch (err) {
+      console.error("Fetch/TTS error:", err);
+      statusEl.textContent = "Server Offline (Check Port 5005)";
+      stopAudio();
+    }
+  }
+
+  function stopAudio() {
+    isPlaying = false;
+    if (currentAudio) {
+      currentAudio.pause();
+      currentAudio = null;
+    }
+    playBtn.textContent = "▶ Read Chapter";
+    statusEl.textContent = "Paused";
+  }
+
+  playBtn.addEventListener('click', () => {
+    if (isPlaying) {
+      stopAudio();
+    } else {
+      if (lineNodes.length === 0) return;
+      isPlaying = true;
+      playBtn.textContent = "⏸ Pause";
+      playCurrentLine();
+    }
+  });
+
+  // 10s skip controls (approx 2 sentences)
+  document.getElementById('ttsSkipBack').addEventListener('click', () => {
+    activeLineIdx = Math.max(0, activeLineIdx - 2);
+    if (isPlaying) playCurrentLine();
+  });
+  document.getElementById('ttsSkipForward').addEventListener('click', () => {
+    activeLineIdx = Math.min(lineNodes.length - 1, activeLineIdx + 2);
+    if (isPlaying) playCurrentLine();
+  });
+
+  // Chapter File Picker & Parsing
+  document.getElementById('folderPicker').addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files).filter(f => f.name.endsWith('.txt'));
+    if (!files.length) return;
+
+    const pathParts = files[0].webkitRelativePath.split('/');
+    novelName = pathParts.length > 1 ? pathParts[0] : "SavedNovel";
+
+    chapters = files.sort((a, b) => {
+      const numA = (a.name.match(/\d+/) || [0])[0];
+      const numB = (b.name.match(/\d+/) || [0])[0];
+      return parseInt(numA) - parseInt(numB);
+    });
+
+    const select = document.getElementById('chapterDropdown');
+    select.innerHTML = "";
+    chapters.forEach((f, idx) => {
+      const opt = document.createElement('option');
+      opt.value = idx;
+      opt.textContent = f.name.replace('.txt', '');
+      select.appendChild(opt);
+    });
+
+    const lastChapter = localStorage.getItem(`${novelName}_last_chapter`) || 0;
+    loadChapter(parseInt(lastChapter));
+  });
+
+  async function loadChapter(index) {
+    if (index < 0 || index >= chapters.length) return;
+    stopAudio();
+    currentChapterIndex = index;
+    document.getElementById('chapterDropdown').value = index;
+    localStorage.setItem(`${novelName}_last_chapter`, index);
+
+    const file = chapters[index];
+    const raw = await file.text();
+    const lines = raw.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+
+    const container = document.getElementById('linesContainer');
+    container.innerHTML = "";
+    lineNodes = [];
+
+    document.getElementById('chapTitle').textContent = lines[0] || file.name.replace('.txt', '');
+    const contentLines = lines.slice(1).filter(l => !l.startsWith('==='));
+    const savedFlagIndex = parseInt(localStorage.getItem(`${novelName}_flag_line_${currentChapterIndex}`)) || -1;
+
+    contentLines.forEach((text, idx) => {
+      const p = document.createElement('p');
+      p.className = 'novel-line';
+      p.dataset.index = idx;
+      p.textContent = text;
+
+      if (idx === savedFlagIndex) p.classList.add('flagged');
+
+      p.addEventListener('click', () => {
+        if (flagMode) {
+          document.querySelectorAll('.novel-line.flagged').forEach(el => el.classList.remove('flagged'));
+          p.classList.add('flagged');
+          localStorage.setItem(`${novelName}_flag_line_${currentChapterIndex}`, idx);
+          toggleFlagMode(false);
+        } else {
+          activeLineIdx = idx;
+          if (isPlaying) {
+            playCurrentLine();
+          }
+        }
+      });
+
+      container.appendChild(p);
+      lineNodes.push(p);
+    });
+
+    if (savedFlagIndex !== -1 && lineNodes[savedFlagIndex]) {
+      activeLineIdx = savedFlagIndex;
+      lineNodes[savedFlagIndex].scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else {
+      activeLineIdx = 0;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
+  // Navigation
+  document.getElementById('chapterDropdown').addEventListener('change', (e) => loadChapter(parseInt(e.target.value)));
+  document.getElementById('prevBtn').addEventListener('click', () => loadChapter(currentChapterIndex - 1));
+  document.getElementById('nextBtn').addEventListener('click', () => loadChapter(currentChapterIndex + 1));
+
+  // Themes & Fonts
+  document.getElementById('themeSelector').addEventListener('change', (e) => {
+    document.documentElement.setAttribute('data-theme', e.target.value);
+    localStorage.setItem('reader_theme', e.target.value);
+  });
+  document.getElementById('fontSelector').addEventListener('change', (e) => {
+    document.documentElement.setAttribute('data-font', e.target.value);
+    localStorage.setItem('reader_font', e.target.value);
+  });
+  document.getElementById('sizeUp').addEventListener('click', () => {
+    fontSize = Math.min(32, fontSize + 1);
+    document.documentElement.style.setProperty('--font-size', `${fontSize}px`);
+  });
+  document.getElementById('sizeDown').addEventListener('click', () => {
+    fontSize = Math.max(14, fontSize - 1);
+    document.documentElement.style.setProperty('--font-size', `${fontSize}px`);
+  });
+
+  const flagBtn = document.getElementById('flagToolBtn');
+  function toggleFlagMode(state) {
+    flagMode = state;
+    document.body.classList.toggle('flag-mode-active', flagMode);
+    flagBtn.classList.toggle('active', flagMode);
+    flagBtn.textContent = flagMode ? "Click any line..." : "🚩 Flag Line";
+  }
+  flagBtn.addEventListener('click', () => toggleFlagMode(!flagMode));
+
+  const savedTheme = localStorage.getItem('reader_theme');
+  if (savedTheme) {
+    document.documentElement.setAttribute('data-theme', savedTheme);
+    document.getElementById('themeSelector').value = savedTheme;
+  }
+  const savedFont = localStorage.getItem('reader_font');
+  if (savedFont) {
+    document.documentElement.setAttribute('data-font', savedFont);
+    document.getElementById('fontSelector').value = savedFont;
+  }
+</script>
+</body>
+</html>
