@@ -1,0 +1,14 @@
+# .gitignore
+.venv_novel
+sync_repo.sh
+temp.sh
+dd-harem-of-douluo-beauties
+start_reader.sh
+novel_folders
+temporary.txt
+__pycache__
+fan_folders
+reading_progress.json
+download_bgms.py
+bgm_folder
+download_bgms
