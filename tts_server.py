@@ -6,7 +6,7 @@ import re
 import edge_tts
 from flask import Flask, request, jsonify, send_file
 from flask_cors import CORS
-from novel_chapter_extractor import scrape_novel_range
+from novel_chapter_extractor import scrape_novel_range, scrape_fanmtl_range
 
 log = logging.getLogger('werkzeug')
 log.setLevel(logging.ERROR)
@@ -16,7 +16,22 @@ CORS(app)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 NOVEL_FOLDERS_ROOT = os.path.join(BASE_DIR, "novel_folders")
+FAN_FOLDERS_ROOT = os.path.join(BASE_DIR, "fan_folders")
+
 os.makedirs(NOVEL_FOLDERS_ROOT, exist_ok=True)
+os.makedirs(FAN_FOLDERS_ROOT, exist_ok=True)
+
+def resolve_novel_path(novel_id: str, source: str = "") -> str:
+    """Finds target folder matching source, or detects which folder exists."""
+    if source == "fanmtl":
+        return os.path.join(FAN_FOLDERS_ROOT, novel_id)
+    if source == "novelarrow":
+        return os.path.join(NOVEL_FOLDERS_ROOT, novel_id)
+
+    fan_path = os.path.join(FAN_FOLDERS_ROOT, novel_id)
+    if os.path.isdir(fan_path):
+        return fan_path
+    return os.path.join(NOVEL_FOLDERS_ROOT, novel_id)
 
 async def generate_speech(text: str, voice: str) -> bytes:
     communicate = edge_tts.Communicate(text, voice)
@@ -42,8 +57,9 @@ def check_chapter():
     data = request.json or {}
     novel_id = data.get("novel_id", "").strip()
     chapter_name = data.get("chapter_name", "").strip()
+    source = data.get("source", "").strip()
 
-    novel_dir = os.path.join(NOVEL_FOLDERS_ROOT, novel_id)
+    novel_dir = resolve_novel_path(novel_id, source)
     if not os.path.isdir(novel_dir):
         return jsonify({"folder_found": False, "chapter_found": False})
 
@@ -69,8 +85,10 @@ def load_chapter():
     data = request.json or {}
     novel_id = data.get("novel_id", "").strip()
     chapter_file = data.get("chapter_file", "").strip()
+    source = data.get("source", "").strip()
 
-    file_path = os.path.join(NOVEL_FOLDERS_ROOT, novel_id, chapter_file)
+    novel_dir = resolve_novel_path(novel_id, source)
+    file_path = os.path.join(novel_dir, chapter_file)
     if not os.path.exists(file_path):
         return jsonify({"error": "File not found"}), 404
 
@@ -85,15 +103,20 @@ def load_chapter():
 @app.route("/api/extract", methods=["POST"])
 def extract_chapters():
     data = request.json or {}
+    source = data.get("source", "novelarrow").strip()
     novel_id = data.get("novel_id", "").strip()
     start_slug = data.get("start_slug", "").strip()
     start_num = int(data.get("start_num", 0))
     end_num = int(data.get("end_num", 0))
 
-    if not novel_id or not start_slug or start_num <= 0 or end_num < start_num:
+    if not novel_id or start_num <= 0 or end_num < start_num:
         return jsonify({"success": False, "error": "Invalid extraction parameters"}), 400
 
-    result = scrape_novel_range(novel_id, start_slug, start_num, end_num)
+    if source == "fanmtl":
+        result = scrape_fanmtl_range(novel_id, start_num, end_num)
+    else:
+        result = scrape_novel_range(novel_id, start_slug, start_num, end_num)
+
     return jsonify(result)
 
 if __name__ == "__main__":

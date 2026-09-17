@@ -5,7 +5,8 @@ import time
 import requests
 
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Accept-Language": "en-US,en;q=0.9",
 }
 
 BOILERPLATE_PATTERNS = [
@@ -14,10 +15,16 @@ BOILERPLATE_PATTERNS = [
     r"^\[?Thanks for Reading!?\]?$",
     r"^\[?Support on P@?tr[e3]on.*?\]?$",
     r"^\(End of Chapter\)$",
+    r"^Read latest chapters at fanmtl\.com$",
+    r"^Support the author at.*?$",
 ]
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 NOVEL_FOLDERS_ROOT = os.path.join(BASE_DIR, "novel_folders")
+FAN_FOLDERS_ROOT = os.path.join(BASE_DIR, "fan_folders")
+
+os.makedirs(NOVEL_FOLDERS_ROOT, exist_ok=True)
+os.makedirs(FAN_FOLDERS_ROOT, exist_ok=True)
 
 def fix_mojibake(text: str) -> str:
     try:
@@ -44,11 +51,15 @@ def clean_paragraph(raw_text: str) -> str:
     text = raw_text.replace('\\"', '"').replace("\\'", "'").replace('\\/', '/')
     text = decode_unicode_escapes(text)
     text = html.unescape(text)
+    text = re.sub(r"<script.*?>.*?</script>", "", text, flags=re.DOTALL | re.IGNORECASE)
+    text = re.sub(r"<style.*?>.*?</style>", "", text, flags=re.DOTALL | re.IGNORECASE)
     text = re.sub(r"<[^>]+>", "", text)
     text = fix_mojibake(text)
     return re.sub(r"[ \t]+", " ", text).strip()
 
-def parse_chapter_page(html_text: str):
+# ==================== NovelArrow Logic ====================
+
+def parse_novelarrow_page(html_text: str):
     novel_id_m = re.search(r'\\"initialNovelId\\":\s*\\"(.*?)\\"', html_text)
     chapter_id_m = re.search(r'\\"initialChapterId\\":\s*\\"(.*?)\\"', html_text)
     title_m = re.search(r'\\"chapter_name\\":\s*\\"(.*?)\\"', html_text)
@@ -84,9 +95,9 @@ def scrape_novel_range(novel_id: str, start_slug: str, start_num: int, end_num: 
     base_url = f"https://novelarrow.com/chapter/{novel_id}"
     saved_files = []
 
-    print(f"[*] Target Novel : {novel_id}")
-    print(f"[*] Target Range : Chapter {start_num} to {end_num}")
-    print(f"[*] Output Dir   : {out_dir}\n")
+    print(f"[*] [NovelArrow] Novel : {novel_id}")
+    print(f"[*] Range : Chapter {start_num} to {end_num}")
+    print(f"[*] Output Dir : {out_dir}\n")
 
     while current_slug:
         url = f"{base_url}/{current_slug}"
@@ -100,7 +111,7 @@ def scrape_novel_range(novel_id: str, start_slug: str, start_num: int, end_num: 
             print(f"\n[!] Network error: {e}")
             return {"success": False, "error": str(e), "saved": saved_files}
 
-        (n_id, chap_id, chap_num, title, body, next_slug) = parse_chapter_page(resp.text)
+        (n_id, chap_id, chap_num, title, body, next_slug) = parse_novelarrow_page(resp.text)
         actual_id = chap_id or current_slug
 
         if chap_num and chap_num > end_num:
@@ -130,10 +141,77 @@ def scrape_novel_range(novel_id: str, start_slug: str, start_num: int, end_num: 
 
     return {"success": True, "saved": saved_files, "novel_id": novel_id}
 
-if __name__ == "__main__":
-    scrape_novel_range(
-        novel_id="dd-harem-of-douluo-beauties",
-        start_slug="chapter-239-239-jiang-nannans-person-to-wait-for",
-        start_num=239,
-        end_num=240
+# ==================== FanMTL Logic ====================
+
+def parse_fanmtl_page(html_text: str, default_title: str):
+    # Extract Title: check <h1>, fallback to <title>
+    title = ""
+    h1_m = re.search(r'<h1[^>]*>(.*?)</h1>', html_text, flags=re.IGNORECASE | re.DOTALL)
+    if h1_m:
+        title = clean_paragraph(h1_m.group(1))
+    if not title:
+        t_m = re.search(r'<title>(.*?)</title>', html_text, flags=re.IGNORECASE)
+        if t_m:
+            title = clean_paragraph(t_m.group(1).split("-")[0].strip())
+    if not title:
+        title = default_title
+
+    # Target reader/content container
+    content_match = re.search(
+        r'<div[^>]+(?:class|id)=["\'][^"\']*(?:chapter-content|reading-content|entry-content|read-content|content-area)[^"\']*["\'][^>]*>(.*?)</div>\s*(?:<div class=["\'](?:next|chapter-nav|footer)|<nav|</body>)',
+        html_text,
+        flags=re.IGNORECASE | re.DOTALL
     )
+    raw_body = content_match.group(1) if content_match else html_text
+
+    paragraphs = re.findall(r'<p[^>]*>(.*?)</p>', raw_body, flags=re.IGNORECASE | re.DOTALL)
+    clean_paras = []
+    for p in paragraphs:
+        cleaned = clean_paragraph(p)
+        if not cleaned or is_boilerplate(cleaned):
+            continue
+        clean_paras.append(cleaned)
+
+    body_text = "\n\n".join(clean_paras)
+    return title, body_text
+
+def scrape_fanmtl_range(novel_id: str, start_num: int, end_num: int) -> dict:
+    out_dir = os.path.join(FAN_FOLDERS_ROOT, novel_id)
+    os.makedirs(out_dir, exist_ok=True)
+
+    saved_files = []
+    print(f"[*] [FanMTL] Novel : {novel_id}")
+    print(f"[*] Range : Chapter {start_num} to {end_num}")
+    print(f"[*] Output Dir : {out_dir}\n")
+
+    for chap_num in range(start_num, end_num + 1):
+        url = f"https://www.fanmtl.com/novel/{novel_id}_{chap_num}.html"
+        chapter_slug = f"chapter-{chap_num}-{novel_id}"
+        file_name = f"{chapter_slug}.txt"
+        print(f"[>] Fetching FanMTL: Chapter {chap_num} ({url}) ...", end=" ")
+
+        try:
+            resp = requests.get(url, headers=HEADERS, timeout=15)
+            if resp.status_code == 404:
+                print("404 Not Found. Ending run.")
+                break
+            resp.raise_for_status()
+            resp.encoding = "utf-8"
+        except Exception as e:
+            print(f"\n[!] Network error: {e}")
+            return {"success": False, "error": str(e), "saved": saved_files}
+
+        default_title = f"Chapter {chap_num}"
+        title, body = parse_fanmtl_page(resp.text, default_title)
+
+        file_path = os.path.join(out_dir, file_name)
+        with open(file_path, "w", encoding="utf-8") as f:
+            f.write(f"{title}\n")
+            f.write(f"{'=' * len(title)}\n\n")
+            f.write(body)
+
+        saved_files.append(file_name)
+        print(f"Saved -> {file_name}")
+        time.sleep(0.6)
+
+    return {"success": True, "saved": saved_files, "novel_id": novel_id}
