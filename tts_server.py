@@ -1,5 +1,6 @@
 import asyncio
 import io
+import json
 import logging
 import os
 import re
@@ -17,12 +18,28 @@ CORS(app)
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 NOVEL_FOLDERS_ROOT = os.path.join(BASE_DIR, "novel_folders")
 FAN_FOLDERS_ROOT = os.path.join(BASE_DIR, "fan_folders")
+PROGRESS_FILE = os.path.join(BASE_DIR, "reading_progress.json")
 
 os.makedirs(NOVEL_FOLDERS_ROOT, exist_ok=True)
 os.makedirs(FAN_FOLDERS_ROOT, exist_ok=True)
 
+def load_progress_data() -> dict:
+    if os.path.exists(PROGRESS_FILE):
+        try:
+            with open(PROGRESS_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return {}
+    return {}
+
+def save_progress_data(data: dict):
+    try:
+        with open(PROGRESS_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+    except Exception as e:
+        print(f"[!] Error saving progress: {e}")
+
 def resolve_novel_path(novel_id: str, source: str = "") -> str:
-    """Finds target folder matching source, or detects which folder exists."""
     if source == "fanmtl":
         return os.path.join(FAN_FOLDERS_ROOT, novel_id)
     if source == "novelarrow":
@@ -33,8 +50,14 @@ def resolve_novel_path(novel_id: str, source: str = "") -> str:
         return fan_path
     return os.path.join(NOVEL_FOLDERS_ROOT, novel_id)
 
-async def generate_speech(text: str, voice: str) -> bytes:
-    communicate = edge_tts.Communicate(text, voice)
+def convert_speed_to_edge_rate(speed: float) -> str:
+    """Converts multiplier speed (0.05x to 2.00x) to Edge-TTS rate string (-95% to +100%)."""
+    clamped_speed = max(0.05, min(2.00, float(speed)))
+    pct = int(round((clamped_speed - 1.0) * 100))
+    return f"{'+' if pct >= 0 else ''}{pct}%"
+
+async def generate_speech(text: str, voice: str, rate: str = "+0%") -> bytes:
+    communicate = edge_tts.Communicate(text, voice, rate=rate)
     audio_data = bytearray()
     async for chunk in communicate.stream():
         if chunk["type"] == "audio":
@@ -46,15 +69,17 @@ def synthesize():
     data = request.json or {}
     text = data.get("text", "").strip()
     voice = data.get("voice", "en-US-JennyNeural")
+    speed = data.get("speed", 1.00)
+
     if not text:
         return ("Empty text", 400)
 
-    audio_bytes = asyncio.run(generate_speech(text, voice))
+    rate_str = convert_speed_to_edge_rate(speed)
+    audio_bytes = asyncio.run(generate_speech(text, voice, rate=rate_str))
     return send_file(io.BytesIO(audio_bytes), mimetype="audio/mp3", as_attachment=False)
 
 @app.route("/api/list_novels", methods=["GET"])
 def list_novels():
-    """Returns all downloaded novels stored in novel_folders and fan_folders."""
     novelarrow_folders = []
     if os.path.isdir(NOVEL_FOLDERS_ROOT):
         novelarrow_folders = [
@@ -90,7 +115,7 @@ def check_chapter():
 
     def get_sort_key(name):
         nums = re.findall(r"\d+", name)
-        return int(nums[0]) if nums else 0
+        return int(nums[-1]) if nums else 0
 
     sorted_files = sorted(files, key=get_sort_key)
     chapter_found = target_filename in files
@@ -121,6 +146,35 @@ def load_chapter():
     content_lines = [l for l in lines[1:] if not l.startswith("===")]
 
     return jsonify({"title": title, "lines": content_lines})
+
+@app.route("/api/progress", methods=["GET", "POST"])
+def handle_progress():
+    progress_records = load_progress_data()
+
+    if request.method == "POST":
+        data = request.json or {}
+        novel_id = data.get("novel_id", "").strip()
+        source = data.get("source", "").strip()
+        chapter_file = data.get("chapter_file", "").strip()
+        line_idx = data.get("line_idx", 0)
+
+        if not novel_id:
+            return jsonify({"success": False, "error": "Missing novel_id"}), 400
+
+        key = f"{source}:{novel_id}" if source else novel_id
+        progress_records[key] = {
+            "chapter_file": chapter_file,
+            "line_idx": int(line_idx)
+        }
+        save_progress_data(progress_records)
+        return jsonify({"success": True, "saved": progress_records[key]})
+
+    novel_id = request.args.get("novel_id", "").strip()
+    source = request.args.get("source", "").strip()
+    key = f"{source}:{novel_id}" if source else novel_id
+
+    entry = progress_records.get(key) or progress_records.get(novel_id)
+    return jsonify({"found": bool(entry), "progress": entry})
 
 @app.route("/api/extract", methods=["POST"])
 def extract_chapters():

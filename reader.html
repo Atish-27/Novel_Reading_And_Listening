@@ -117,9 +117,16 @@
     position: fixed; bottom: 0; left: 0; right: 0;
     background: var(--surface); border-top: 1px solid var(--surface-border);
     padding: 10px 20px; display: flex; align-items: center; justify-content: center;
-    gap: 14px; z-index: 100; box-shadow: 0 -4px 18px rgba(0,0,0,0.5);
+    gap: 12px; z-index: 100; box-shadow: 0 -4px 18px rgba(0,0,0,0.5); flex-wrap: wrap;
   }
-  .status-tag { font-size: 12px; color: var(--accent); font-weight: bold; }
+  .status-tag { font-size: 12px; color: var(--accent); font-weight: bold; min-width: 110px; }
+  .speed-container {
+    display: flex; align-items: center; gap: 6px; font-size: 12px;
+    background: var(--bg); padding: 4px 10px; border-radius: 8px; border: 1px solid var(--surface-border);
+  }
+  .speed-container label { color: var(--accent); font-weight: bold; }
+  .speed-container input[type="range"] { width: 95px; accent-color: var(--accent); cursor: pointer; }
+  .speed-container span { font-weight: bold; min-width: 42px; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -127,18 +134,15 @@
 
 <header>
   <div class="controls-group">
-    <!-- Local Folder Picker & Stored Server Folders -->
     <input type="file" id="localFolderInput" webkitdirectory directory multiple class="hidden">
     <button id="localFolderBtn" title="Choose a folder of .txt chapters from your disk">📂 Local Folder</button>
     <select id="serverNovelsDropdown">
       <option value="">📚 Saved Novels...</option>
     </select>
 
-    <!-- Online URL extraction -->
     <input type="text" id="urlInputBox" placeholder="Novel URL...">
     <button id="urlLoadBtn">🔍 Open</button>
 
-    <!-- Chapter Navigation -->
     <select id="chapterDropdown"><option>Choose Chapter...</option></select>
     <button id="prevBtn">◀ Prev</button>
     <button id="nextBtn">Next ▶</button>
@@ -178,7 +182,6 @@
     <div id="linesContainer"></div>
   </div>
 
-  <!-- Fallback Extractor Panel -->
   <div id="extractorView" class="extractor-card hidden">
     <h2>Chapter Not Found Locally</h2>
     <p>The chapter or novel folder is missing. Confirm the parameters below to download directly via <code>novel_chapter_extractor.py</code>:</p>
@@ -208,6 +211,13 @@
   <button id="ttsSkipBack">⏪ -10s</button>
   <button id="ttsPlayBtn">▶ Read Chapter</button>
   <button id="ttsSkipForward">⏩ +10s</button>
+
+  <div class="speed-container">
+    <label for="speechSpeed">Speed:</label>
+    <input type="range" id="speechSpeed" min="0.05" max="2.00" step="0.05" value="1.00">
+    <span id="speedVal">1.00x</span>
+  </div>
+
   <select id="voicePersona">
     <option value="en-US-JennyNeural">Jenny (Expressive & Emotive - US)</option>
     <option value="en-US-AriaNeural">Aria (Dynamic & Storyteller - US)</option>
@@ -227,6 +237,10 @@
   let currentChapterIndex = -1;
   let flagMode = false;
   let fontSize = 19;
+  let speechRate = 1.00;
+
+  // Single active flag per novel
+  let currentNovelProgress = null; // { chapter_file: string, line_idx: number }
 
   let isDiskMode = false;
   let diskFiles = [];
@@ -235,6 +249,8 @@
   let activeLineIdx = 0;
   let isPlaying = false;
   let currentAudio = null;
+
+  const audioCache = new Map();
 
   const readerView = document.getElementById('readerView');
   const extractorView = document.getElementById('extractorView');
@@ -245,15 +261,30 @@
   const statusEl = document.getElementById('engineStatus');
   const playBtn = document.getElementById('ttsPlayBtn');
   const voiceSelect = document.getElementById('voicePersona');
+  const speedSlider = document.getElementById('speechSpeed');
+  const speedValDisplay = document.getElementById('speedVal');
 
   const localFolderInput = document.getElementById('localFolderInput');
   const localFolderBtn = document.getElementById('localFolderBtn');
 
-  // Trigger file directory dialog
+  const savedSpeed = localStorage.getItem('reader_speech_speed');
+  if (savedSpeed) {
+    speechRate = parseFloat(savedSpeed);
+    speedSlider.value = speechRate.toFixed(2);
+    speedValDisplay.textContent = `${speechRate.toFixed(2)}x`;
+  }
+
+  speedSlider.addEventListener('input', (e) => {
+    speechRate = parseFloat(e.target.value);
+    speedValDisplay.textContent = `${speechRate.toFixed(2)}x`;
+    localStorage.setItem('reader_speech_speed', speechRate.toFixed(2));
+    clearAudioCache();
+    if (isPlaying) playCurrentLine();
+  });
+
   localFolderBtn.addEventListener('click', () => localFolderInput.click());
 
-  // Handle local folder selection from user's hard drive
-  localFolderInput.addEventListener('change', async (e) => {
+  localFolderInput.addEventListener('change', (e) => {
     const rawFiles = Array.from(e.target.files).filter(f => f.name.toLowerCase().endsWith('.txt'));
     if (!rawFiles.length) {
       alert("No .txt chapter files found in the selected folder.");
@@ -261,8 +292,6 @@
     }
 
     isDiskMode = true;
-
-    // Natural numerical sorting (e.g. 1, 2, 10 instead of 1, 10, 2)
     function extractNum(name) {
       const match = name.match(/\d+/g);
       return match ? parseInt(match[match.length - 1], 10) : 0;
@@ -278,10 +307,9 @@
 
     populateChapterDropdown(chaptersList);
     showReaderView();
-    loadChapterByIndex(0);
+    loadLastSavedPositionOrFirst();
   });
 
-  // Fetch downloaded novel folders from backend
   async function loadServerNovels() {
     try {
       const res = await fetch(`${API_BASE}/api/list_novels`);
@@ -337,10 +365,7 @@
     if (data.chapters && data.chapters.length > 0) {
       populateChapterDropdown(data.chapters);
       showReaderView();
-
-      const lastSavedFile = localStorage.getItem(`${novelName}_last_chapter_file`);
-      const targetIdx = lastSavedFile ? data.chapters.indexOf(lastSavedFile) : 0;
-      loadChapterByIndex(targetIdx !== -1 ? targetIdx : 0);
+      await loadLastSavedPositionOrFirst();
     }
   });
 
@@ -395,7 +420,7 @@
         populateChapterDropdown(data.chapters);
         const fileTarget = `${currentChapterSlug}.txt`;
         const idx = data.chapters.indexOf(fileTarget);
-        loadChapterByIndex(idx !== -1 ? idx : 0);
+        loadChapterByIndex(idx !== -1 ? idx : 0, true);
       } else {
         showExtractorView(novelName, startNum);
       }
@@ -469,7 +494,7 @@
 
       showReaderView();
       populateChapterDropdown(checkData.chapters);
-      loadChapterByIndex(0);
+      loadChapterByIndex(0, false);
     } catch (err) {
       statusMsg.textContent = "Server error during extraction.";
     }
@@ -486,14 +511,72 @@
     });
   }
 
-  async function loadChapterByIndex(index) {
+  function getNovelStorageKey() {
+    return isDiskMode ? `novel_flag_local_${novelName}` : `novel_flag_${currentSource}_${novelName}`;
+  }
+
+  async function getStoredProgress() {
+    const storageKey = getNovelStorageKey();
+
+    if (isDiskMode) {
+      const local = localStorage.getItem(storageKey);
+      return local ? JSON.parse(local) : null;
+    }
+
+    try {
+      const res = await fetch(`${API_BASE}/api/progress?novel_id=${encodeURIComponent(novelName)}&source=${currentSource}`);
+      const data = await res.json();
+      if (data.found && data.progress) return data.progress;
+    } catch (e) {}
+
+    const local = localStorage.getItem(storageKey);
+    return local ? JSON.parse(local) : null;
+  }
+
+  async function saveProgress(chapterFile, lineIdx) {
+    // Single novel-level progress update
+    currentNovelProgress = { chapter_file: chapterFile, line_idx: lineIdx };
+    const storageKey = getNovelStorageKey();
+    localStorage.setItem(storageKey, JSON.stringify(currentNovelProgress));
+
+    if (!isDiskMode) {
+      try {
+        await fetch(`${API_BASE}/api/progress`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            novel_id: novelName,
+            source: currentSource,
+            chapter_file: chapterFile,
+            line_idx: lineIdx
+          })
+        });
+      } catch (err) {
+        console.warn("Could not save progress to disk:", err);
+      }
+    }
+  }
+
+  async function loadLastSavedPositionOrFirst() {
+    currentNovelProgress = await getStoredProgress();
+    if (currentNovelProgress && currentNovelProgress.chapter_file) {
+      const idx = chaptersList.indexOf(currentNovelProgress.chapter_file);
+      if (idx !== -1) {
+        await loadChapterByIndex(idx, true);
+        return;
+      }
+    }
+    loadChapterByIndex(0, false);
+  }
+
+  async function loadChapterByIndex(index, shouldScrollToFlag = false) {
     if (index < 0 || index >= chaptersList.length) return;
     stopAudio();
+    clearAudioCache();
     currentChapterIndex = index;
     chapterDropdown.value = index;
 
     const chapterFile = chaptersList[index];
-    localStorage.setItem(`${novelName}_last_chapter_file`, chapterFile);
 
     if (isDiskMode) {
       const file = diskFiles[index];
@@ -501,7 +584,7 @@
       const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
       const title = lines[0] || file.name.replace(/\.txt$/i, '');
       const contentLines = lines.slice(1).filter(l => !l.startsWith("==="));
-      renderChapterView(title, contentLines, chapterFile);
+      renderChapterView(title, contentLines, chapterFile, shouldScrollToFlag);
     } else {
       const res = await fetch(`${API_BASE}/api/load_chapter`, {
         method: "POST",
@@ -514,16 +597,18 @@
       });
 
       const data = await res.json();
-      renderChapterView(data.title, data.lines, chapterFile);
+      renderChapterView(data.title, data.lines, chapterFile, shouldScrollToFlag);
     }
   }
 
-  function renderChapterView(title, lines, chapterFile) {
+  function renderChapterView(title, lines, chapterFile, shouldScrollToFlag = false) {
     chapTitle.textContent = title;
     linesContainer.innerHTML = "";
     lineNodes = [];
 
-    const savedFlagIndex = parseInt(localStorage.getItem(`flag_${novelName}_${chapterFile}`)) ?? -1;
+    // Only flag lines if THIS chapter holds the single flag for the novel
+    const isFlaggedChapter = currentNovelProgress && currentNovelProgress.chapter_file === chapterFile;
+    const activeFlagIdx = isFlaggedChapter ? currentNovelProgress.line_idx : -1;
 
     lines.forEach((text, idx) => {
       const p = document.createElement('p');
@@ -531,16 +616,18 @@
       p.dataset.index = idx;
       p.textContent = text;
 
-      if (idx === savedFlagIndex) p.classList.add('flagged');
+      if (idx === activeFlagIdx) p.classList.add('flagged');
 
       p.addEventListener('click', () => {
         if (flagMode) {
           document.querySelectorAll('.novel-line.flagged').forEach(el => el.classList.remove('flagged'));
           p.classList.add('flagged');
-          localStorage.setItem(`flag_${novelName}_${chapterFile}`, idx);
+          // Overwrites the single flag across the entire novel
+          saveProgress(chapterFile, idx);
           toggleFlagMode(false);
         } else {
           activeLineIdx = idx;
+          clearAudioCache();
           if (isPlaying) playCurrentLine();
         }
       });
@@ -549,12 +636,61 @@
       lineNodes.push(p);
     });
 
-    if (savedFlagIndex !== -1 && !isNaN(savedFlagIndex) && lineNodes[savedFlagIndex]) {
-      activeLineIdx = savedFlagIndex;
-      lineNodes[savedFlagIndex].scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (shouldScrollToFlag && activeFlagIdx !== -1 && lineNodes[activeFlagIdx]) {
+      activeLineIdx = activeFlagIdx;
+      lineNodes[activeFlagIdx].scrollIntoView({ behavior: 'smooth', block: 'center' });
     } else {
       activeLineIdx = 0;
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    prefetchUpcomingLines(activeLineIdx, 2);
+  }
+
+  function clearAudioCache() {
+    for (const [idx, promise] of audioCache.entries()) {
+      promise.then(url => { if (url) URL.revokeObjectURL(url); }).catch(() => {});
+    }
+    audioCache.clear();
+  }
+
+  function cleanLineText(text) {
+    return text.trim().replace(/[\[\]{}()]/g, '').trim();
+  }
+
+  async function fetchLineAudio(idx) {
+    if (idx < 0 || idx >= lineNodes.length) return null;
+    if (audioCache.has(idx)) return audioCache.get(idx);
+
+    const textToRead = cleanLineText(lineNodes[idx].textContent);
+    if (!textToRead || !/[a-zA-Z0-9]/.test(textToRead)) return null;
+
+    const task = (async () => {
+      const res = await fetch(`${API_BASE}/synthesize`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: textToRead,
+          voice: voiceSelect.value,
+          speed: speechRate
+        })
+      });
+
+      if (!res.ok) throw new Error("TTS synthesize failed");
+      const blob = await res.blob();
+      return URL.createObjectURL(blob);
+    })();
+
+    audioCache.set(idx, task);
+    return task;
+  }
+
+  function prefetchUpcomingLines(startIdx, count = 2) {
+    for (let i = 1; i <= count; i++) {
+      const target = startIdx + i;
+      if (target < lineNodes.length && !audioCache.has(target)) {
+        fetchLineAudio(target).catch(() => {});
+      }
     }
   }
 
@@ -569,26 +705,20 @@
     currentLine.classList.add('speaking-active');
     currentLine.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
-    let textToRead = currentLine.textContent.trim().replace(/[\[\]{}()]/g, '').trim();
+    const textToRead = cleanLineText(currentLine.textContent);
     if (!textToRead || !/[a-zA-Z0-9]/.test(textToRead)) {
       activeLineIdx++;
       playCurrentLine();
       return;
     }
 
-    statusEl.textContent = "Streaming Neural Audio...";
+    statusEl.textContent = "Loading Audio...";
 
     try {
-      const res = await fetch(`${API_BASE}/synthesize`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: textToRead, voice: voiceSelect.value })
-      });
+      prefetchUpcomingLines(activeLineIdx, 2);
 
-      if (!res.ok) throw new Error("TTS server error");
-
-      const blob = await res.blob();
-      const audioUrl = URL.createObjectURL(blob);
+      const audioUrl = await fetchLineAudio(activeLineIdx);
+      if (!isPlaying) return;
 
       if (currentAudio) {
         currentAudio.pause();
@@ -596,10 +726,12 @@
       }
 
       currentAudio = new Audio(audioUrl);
-      statusEl.textContent = `Speaking (${voiceSelect.value.split('-')[2] || 'Neural'})...`;
+      statusEl.textContent = `Speaking (${speechRate.toFixed(2)}x)...`;
 
       currentAudio.onended = () => {
+        audioCache.delete(activeLineIdx);
         URL.revokeObjectURL(audioUrl);
+
         if (isPlaying) {
           activeLineIdx++;
           playCurrentLine();
@@ -607,7 +739,9 @@
       };
 
       currentAudio.onerror = () => {
+        audioCache.delete(activeLineIdx);
         URL.revokeObjectURL(audioUrl);
+
         if (isPlaying) {
           activeLineIdx++;
           playCurrentLine();
@@ -644,16 +778,23 @@
 
   document.getElementById('ttsSkipBack').addEventListener('click', () => {
     activeLineIdx = Math.max(0, activeLineIdx - 2);
+    clearAudioCache();
     if (isPlaying) playCurrentLine();
   });
   document.getElementById('ttsSkipForward').addEventListener('click', () => {
     activeLineIdx = Math.min(lineNodes.length - 1, activeLineIdx + 2);
+    clearAudioCache();
     if (isPlaying) playCurrentLine();
   });
 
-  chapterDropdown.addEventListener('change', (e) => loadChapterByIndex(parseInt(e.target.value)));
-  document.getElementById('prevBtn').addEventListener('click', () => loadChapterByIndex(currentChapterIndex - 1));
-  document.getElementById('nextBtn').addEventListener('click', () => loadChapterByIndex(currentChapterIndex + 1));
+  chapterDropdown.addEventListener('change', (e) => loadChapterByIndex(parseInt(e.target.value), false));
+  document.getElementById('prevBtn').addEventListener('click', () => loadChapterByIndex(currentChapterIndex - 1, false));
+  document.getElementById('nextBtn').addEventListener('click', () => loadChapterByIndex(currentChapterIndex + 1, false));
+
+  voiceSelect.addEventListener('change', () => {
+    clearAudioCache();
+    if (isPlaying) playCurrentLine();
+  });
 
   const flagBtn = document.getElementById('flagToolBtn');
   function toggleFlagMode(state) {
