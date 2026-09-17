@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Novel Reader Studio</title>
 
-<!-- Fonts -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=EB+Garamond:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600&family=Lora:ital,wght@0,400;0,600;1,400&family=Merriweather:ital,wght@0,300;0,400;0,700;1,300&family=Nunito:wght@400;600&family=Open+Sans:wght@400;600&family=Playfair+Display:ital,wght@0,600;1,400&family=Roboto+Slab:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
@@ -17,7 +16,6 @@
     --max-w: 800px;
   }
 
-  /* 5 Chroma Dark Themes */
   [data-theme="pitch-black"] {
     --bg: #000000; --surface: #101010; --surface-border: #222222;
     --text: #d8d8d8; --text-muted: #757575; --accent: #d4a373;
@@ -44,7 +42,6 @@
     --highlight: rgba(192, 132, 252, 0.28); --flagged-bg: rgba(244, 63, 94, 0.24);
   }
 
-  /* 10 Font Types */
   [data-font="merriweather"] { font-family: 'Merriweather', Georgia, serif; }
   [data-font="lora"] { font-family: 'Lora', serif; }
   [data-font="garamond"] { font-family: 'EB Garamond', serif; }
@@ -70,13 +67,18 @@
     justify-content: space-between; gap: 12px; box-shadow: 0 4px 14px rgba(0,0,0,0.4);
   }
   .controls-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  button, select, label.btn-label {
+
+  button, select, input[type="text"], input[type="number"] {
     background: var(--bg); color: var(--text); border: 1px solid var(--surface-border);
     padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 600;
-    cursor: pointer; transition: all 0.2s;
+    transition: all 0.2s;
   }
-  button:hover, label.btn-label:hover { border-color: var(--accent); color: var(--accent); }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
   button.active { background: var(--accent); color: #000; border-color: var(--accent); }
+
+  #urlInputBox { width: 280px; }
+  #urlInputBox:focus { outline: none; border-color: var(--accent); }
 
   main {
     flex: 1; width: 100%; max-width: var(--max-w);
@@ -97,6 +99,21 @@
   p.novel-line.flagged { border-left: 4px solid #ef4444; background: var(--flagged-bg); }
   p.novel-line.speaking-active { background: var(--highlight); border-left: 4px solid var(--accent); }
 
+  /* Extractor Sub-Page Panel */
+  .extractor-card {
+    background: var(--surface); border: 1px solid var(--surface-border);
+    border-radius: 12px; padding: 24px; margin-top: 20px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+  }
+  .extractor-card h2 { color: var(--accent); margin-bottom: 12px; font-size: 1.3em; }
+  .extractor-card p { margin-bottom: 20px; font-size: 0.95em; color: var(--text-muted); }
+  .box-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 20px; }
+  .box-field { display: flex; flex-direction: column; gap: 6px; }
+  .box-field label { font-size: 12px; font-weight: bold; color: var(--accent); }
+  .box-field input { width: 100%; }
+  .primary-action-btn { background: var(--accent); color: #000; padding: 10px 18px; border: none; font-weight: bold; }
+  .primary-action-btn:hover { background: #fff; color: #000; }
+
   .audio-bar {
     position: fixed; bottom: 0; left: 0; right: 0;
     background: var(--surface); border-top: 1px solid var(--surface-border);
@@ -104,16 +121,15 @@
     gap: 14px; z-index: 100; box-shadow: 0 -4px 18px rgba(0,0,0,0.5);
   }
   .status-tag { font-size: 12px; color: var(--accent); font-weight: bold; }
+  .hidden { display: none !important; }
 </style>
 </head>
 <body>
 
 <header>
   <div class="controls-group">
-    <label class="btn-label">
-      📁 Open Novel Folder
-      <input type="file" id="folderPicker" webkitdirectory directory multiple style="display: none;">
-    </label>
+    <input type="text" id="urlInputBox" placeholder="Paste URL: https://novelarrow.com/chapter/...">
+    <button id="urlLoadBtn">🔍 Open</button>
     <select id="chapterDropdown"><option>Choose Chapter...</option></select>
     <button id="prevBtn">◀ Prev</button>
     <button id="nextBtn">Next ▶</button>
@@ -148,14 +164,40 @@
 </header>
 
 <main id="contentArea">
-  <div class="chapter-heading" id="chapTitle">Open a novel folder to start</div>
-  <div id="linesContainer"></div>
+  <div id="readerView">
+    <div class="chapter-heading" id="chapTitle">Paste a NovelArrow link above to begin</div>
+    <div id="linesContainer"></div>
+  </div>
+
+  <!-- Fallback Extractor Panel -->
+  <div id="extractorView" class="extractor-card hidden">
+    <h2>Chapter Not Found Locally</h2>
+    <p>The chapter or novel folder is missing from <code>novel_folders/</code>. Confirm the parameters below to download directly via <code>novel_chapter_extractor.py</code>:</p>
+
+    <div class="box-grid">
+      <div class="box-field">
+        <label>1. Novel / Folder Name</label>
+        <input type="text" id="extNovelId" readonly>
+      </div>
+      <div class="box-field">
+        <label>2. Start Chapter No.</label>
+        <input type="number" id="extStartNum">
+      </div>
+      <div class="box-field">
+        <label>3. End Chapter No.</label>
+        <input type="number" id="extEndNum">
+      </div>
+    </div>
+
+    <button id="startExtractBtn" class="primary-action-btn">📥 Extract & Read Chapters</button>
+    <span id="extractorStatus" style="margin-left: 12px; font-size: 13px; color: var(--accent);"></span>
+  </div>
 </main>
 
 <div class="audio-bar">
-  <span class="status-tag" id="engineStatus">GPU: Ready</span>
+  <span class="status-tag" id="engineStatus">Ready</span>
   <button id="ttsSkipBack">⏪ -10s</button>
-  <button id="ttsPlayBtn">⚡ Load AI Voice</button>
+  <button id="ttsPlayBtn">▶ Read Chapter</button>
   <button id="ttsSkipForward">⏩ +10s</button>
   <select id="voicePersona">
     <option value="en-US-JennyNeural">Jenny (Expressive & Emotive - US)</option>
@@ -167,9 +209,12 @@
 </div>
 
 <script>
-let chapters = [];
+  const API_BASE = "http://localhost:5005";
+
+  let novelName = "";
+  let currentChapterSlug = "";
+  let chaptersList = [];
   let currentChapterIndex = -1;
-  let novelName = "DefaultNovel";
   let flagMode = false;
   let fontSize = 19;
 
@@ -178,30 +223,212 @@ let chapters = [];
   let isPlaying = false;
   let currentAudio = null;
 
+  const readerView = document.getElementById('readerView');
+  const extractorView = document.getElementById('extractorView');
+  const chapTitle = document.getElementById('chapTitle');
+  const linesContainer = document.getElementById('linesContainer');
+  const chapterDropdown = document.getElementById('chapterDropdown');
   const statusEl = document.getElementById('engineStatus');
   const playBtn = document.getElementById('ttsPlayBtn');
   const voiceSelect = document.getElementById('voicePersona');
 
-  // Status indicator for Edge Neural TTS
-  statusEl.textContent = "Engine: Azure Neural Voices (Edge TTS)";
-  playBtn.textContent = "▶ Read Chapter";
+  // URL Parser & Resolver
+  document.getElementById('urlLoadBtn').addEventListener('click', handleUrlInput);
+  document.getElementById('urlInputBox').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') handleUrlInput();
+  });
 
+  async function handleUrlInput() {
+    const rawUrl = document.getElementById('urlInputBox').value.trim();
+    if (!rawUrl) return;
+
+    // Pattern: https://novelarrow.com/chapter/<novel_id>/<chapter_name>
+    // Chapter name matches: chapter(-[0-9]+){2}.*
+    const urlPattern = /^https?:\/\/[^\/]+\/chapter\/([^\/]+)\/(chapter(-[0-9]+){2}.*)$/;
+    const match = rawUrl.match(urlPattern);
+
+    if (!match) {
+      alert("Invalid URL structure! Must match format:\nhttps://novelarrow.com/chapter/<novel_id>/chapter-<num>-<num>-<slug>");
+      return;
+    }
+
+    novelName = match[1];
+    currentChapterSlug = match[2];
+
+    const numMatch = currentChapterSlug.match(/chapter-(\d+)/);
+    const startNum = numMatch ? parseInt(numMatch[1]) : 1;
+
+    try {
+      const res = await fetch(`${API_BASE}/api/check_chapter`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ novel_id: novelName, chapter_name: currentChapterSlug })
+      });
+      const data = await res.json();
+
+      if (data.folder_found && data.chapter_found) {
+        // Both found: Populate list and load chapter directly
+        showReaderView();
+        populateChapterDropdown(data.chapters);
+        const fileTarget = `${currentChapterSlug}.txt`;
+        const idx = data.chapters.indexOf(fileTarget);
+        loadChapterByIndex(idx !== -1 ? idx : 0);
+      } else {
+        // Folder or chapter missing: Switch to 3-box extractor view
+        showExtractorView(novelName, startNum);
+      }
+    } catch (err) {
+      console.error(err);
+      alert("Cannot connect to Python Server! Ensure `python tts_server.py` is running on port 5005.");
+    }
+  }
+
+  function showReaderView() {
+    extractorView.classList.add('hidden');
+    readerView.classList.remove('hidden');
+  }
+
+  function showExtractorView(novelId, startNum) {
+    readerView.classList.add('hidden');
+    extractorView.classList.remove('hidden');
+
+    document.getElementById('extNovelId').value = novelId;
+    document.getElementById('extStartNum').value = startNum;
+    document.getElementById('extEndNum').value = startNum + 20;
+    document.getElementById('extractorStatus').textContent = "";
+  }
+
+  // Trigger novel_chapter_extractor.py via Flask Backend
+  document.getElementById('startExtractBtn').addEventListener('click', async () => {
+    const extNovelId = document.getElementById('extNovelId').value.trim();
+    const extStartNum = parseInt(document.getElementById('extStartNum').value);
+    const extEndNum = parseInt(document.getElementById('extEndNum').value);
+    const statusMsg = document.getElementById('extractorStatus');
+
+    if (extEndNum < extStartNum) {
+      alert("End chapter must be greater than or equal to Start chapter.");
+      return;
+    }
+
+    statusMsg.textContent = "Extracting chapters from NovelArrow... please wait...";
+
+    try {
+      const res = await fetch(`${API_BASE}/api/extract`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          novel_id: extNovelId,
+          start_slug: currentChapterSlug,
+          start_num: extStartNum,
+          end_num: extEndNum
+        })
+      });
+
+      const data = await res.json();
+      if (!data.success) {
+        statusMsg.textContent = `Error: ${data.error || "Extraction failed"}`;
+        return;
+      }
+
+      statusMsg.textContent = `Done! Scraped ${data.saved.length} chapters.`;
+
+      // Refresh and switch back to reading view
+      const checkRes = await fetch(`${API_BASE}/api/check_chapter`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ novel_id: extNovelId, chapter_name: currentChapterSlug })
+      });
+      const checkData = await checkRes.json();
+
+      showReaderView();
+      populateChapterDropdown(checkData.chapters);
+      loadChapterByIndex(0);
+    } catch (err) {
+      statusMsg.textContent = "Server error during extraction.";
+    }
+  });
+
+  function populateChapterDropdown(files) {
+    chaptersList = files;
+    chapterDropdown.innerHTML = "";
+    files.forEach((file, idx) => {
+      const opt = document.createElement('option');
+      opt.value = idx;
+      opt.textContent = file.replace('.txt', '');
+      chapterDropdown.appendChild(opt);
+    });
+  }
+
+  async function loadChapterByIndex(index) {
+    if (index < 0 || index >= chaptersList.length) return;
+    stopAudio();
+    currentChapterIndex = index;
+    chapterDropdown.value = index;
+
+    const chapterFile = chaptersList[index];
+    localStorage.setItem(`${novelName}_last_chapter_file`, chapterFile);
+
+    const res = await fetch(`${API_BASE}/api/load_chapter`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ novel_id: novelName, chapter_file: chapterFile })
+    });
+
+    const data = await res.json();
+    chapTitle.textContent = data.title;
+    linesContainer.innerHTML = "";
+    lineNodes = [];
+
+    // Per-novel persistent flag retrieval
+    const savedFlagIndex = parseInt(localStorage.getItem(`flag_${novelName}_${chapterFile}`)) ?? -1;
+
+    data.lines.forEach((text, idx) => {
+      const p = document.createElement('p');
+      p.className = 'novel-line';
+      p.dataset.index = idx;
+      p.textContent = text;
+
+      if (idx === savedFlagIndex) p.classList.add('flagged');
+
+      p.addEventListener('click', () => {
+        if (flagMode) {
+          document.querySelectorAll('.novel-line.flagged').forEach(el => el.classList.remove('flagged'));
+          p.classList.add('flagged');
+          // Remember flag per novel & chapter
+          localStorage.setItem(`flag_${novelName}_${chapterFile}`, idx);
+          toggleFlagMode(false);
+        } else {
+          activeLineIdx = idx;
+          if (isPlaying) playCurrentLine();
+        }
+      });
+
+      linesContainer.appendChild(p);
+      lineNodes.push(p);
+    });
+
+    if (savedFlagIndex !== -1 && !isNaN(savedFlagIndex) && lineNodes[savedFlagIndex]) {
+      activeLineIdx = savedFlagIndex;
+      lineNodes[savedFlagIndex].scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else {
+      activeLineIdx = 0;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
+  // Audio Playback Engine
   async function playCurrentLine() {
     if (!isPlaying || activeLineIdx >= lineNodes.length) {
       stopAudio();
       return;
     }
 
-    // Highlight line & scroll
     lineNodes.forEach(el => el.classList.remove('speaking-active'));
     const currentLine = lineNodes[activeLineIdx];
     currentLine.classList.add('speaking-active');
     currentLine.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
-    // Sanitize text
     let textToRead = currentLine.textContent.trim().replace(/[\[\]{}()]/g, '').trim();
-
-    // Skip empty lines or pure punctuation
     if (!textToRead || !/[a-zA-Z0-9]/.test(textToRead)) {
       activeLineIdx++;
       playCurrentLine();
@@ -211,19 +438,13 @@ let chapters = [];
     statusEl.textContent = "Streaming Neural Audio...";
 
     try {
-      const selectedVoice = voiceSelect.value;
-      const res = await fetch("http://localhost:5005/synthesize", {
+      const res = await fetch(`${API_BASE}/synthesize`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: textToRead,
-          voice: selectedVoice
-        })
+        body: JSON.stringify({ text: textToRead, voice: voiceSelect.value })
       });
 
-      if (!res.ok) {
-        throw new Error(`TTS server error: ${res.statusText}`);
-      }
+      if (!res.ok) throw new Error("TTS server error");
 
       const blob = await res.blob();
       const audioUrl = URL.createObjectURL(blob);
@@ -234,7 +455,7 @@ let chapters = [];
       }
 
       currentAudio = new Audio(audioUrl);
-      statusEl.textContent = `Speaking (${selectedVoice.split('-')[2] || 'Neural'})...`;
+      statusEl.textContent = `Speaking (${voiceSelect.value.split('-')[2] || 'Neural'})...`;
 
       currentAudio.onended = () => {
         URL.revokeObjectURL(audioUrl);
@@ -244,9 +465,8 @@ let chapters = [];
         }
       };
 
-      currentAudio.onerror = (err) => {
+      currentAudio.onerror = () => {
         URL.revokeObjectURL(audioUrl);
-        console.warn("Audio playback error:", err);
         if (isPlaying) {
           activeLineIdx++;
           playCurrentLine();
@@ -255,8 +475,7 @@ let chapters = [];
 
       await currentAudio.play();
     } catch (err) {
-      console.error("Fetch/TTS error:", err);
-      statusEl.textContent = "Server Offline (Check Port 5005)";
+      statusEl.textContent = "Audio Server Error";
       stopAudio();
     }
   }
@@ -282,7 +501,6 @@ let chapters = [];
     }
   });
 
-  // 10s skip controls (approx 2 sentences)
   document.getElementById('ttsSkipBack').addEventListener('click', () => {
     activeLineIdx = Math.max(0, activeLineIdx - 2);
     if (isPlaying) playCurrentLine();
@@ -292,93 +510,22 @@ let chapters = [];
     if (isPlaying) playCurrentLine();
   });
 
-  // Chapter File Picker & Parsing
-  document.getElementById('folderPicker').addEventListener('change', async (e) => {
-    const files = Array.from(e.target.files).filter(f => f.name.endsWith('.txt'));
-    if (!files.length) return;
+  // Chapter Navigation
+  chapterDropdown.addEventListener('change', (e) => loadChapterByIndex(parseInt(e.target.value)));
+  document.getElementById('prevBtn').addEventListener('click', () => loadChapterByIndex(currentChapterIndex - 1));
+  document.getElementById('nextBtn').addEventListener('click', () => loadChapterByIndex(currentChapterIndex + 1));
 
-    const pathParts = files[0].webkitRelativePath.split('/');
-    novelName = pathParts.length > 1 ? pathParts[0] : "SavedNovel";
-
-    chapters = files.sort((a, b) => {
-      const numA = (a.name.match(/\d+/) || [0])[0];
-      const numB = (b.name.match(/\d+/) || [0])[0];
-      return parseInt(numA) - parseInt(numB);
-    });
-
-    const select = document.getElementById('chapterDropdown');
-    select.innerHTML = "";
-    chapters.forEach((f, idx) => {
-      const opt = document.createElement('option');
-      opt.value = idx;
-      opt.textContent = f.name.replace('.txt', '');
-      select.appendChild(opt);
-    });
-
-    const lastChapter = localStorage.getItem(`${novelName}_last_chapter`) || 0;
-    loadChapter(parseInt(lastChapter));
-  });
-
-  async function loadChapter(index) {
-    if (index < 0 || index >= chapters.length) return;
-    stopAudio();
-    currentChapterIndex = index;
-    document.getElementById('chapterDropdown').value = index;
-    localStorage.setItem(`${novelName}_last_chapter`, index);
-
-    const file = chapters[index];
-    const raw = await file.text();
-    const lines = raw.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-
-    const container = document.getElementById('linesContainer');
-    container.innerHTML = "";
-    lineNodes = [];
-
-    document.getElementById('chapTitle').textContent = lines[0] || file.name.replace('.txt', '');
-    const contentLines = lines.slice(1).filter(l => !l.startsWith('==='));
-    const savedFlagIndex = parseInt(localStorage.getItem(`${novelName}_flag_line_${currentChapterIndex}`)) || -1;
-
-    contentLines.forEach((text, idx) => {
-      const p = document.createElement('p');
-      p.className = 'novel-line';
-      p.dataset.index = idx;
-      p.textContent = text;
-
-      if (idx === savedFlagIndex) p.classList.add('flagged');
-
-      p.addEventListener('click', () => {
-        if (flagMode) {
-          document.querySelectorAll('.novel-line.flagged').forEach(el => el.classList.remove('flagged'));
-          p.classList.add('flagged');
-          localStorage.setItem(`${novelName}_flag_line_${currentChapterIndex}`, idx);
-          toggleFlagMode(false);
-        } else {
-          activeLineIdx = idx;
-          if (isPlaying) {
-            playCurrentLine();
-          }
-        }
-      });
-
-      container.appendChild(p);
-      lineNodes.push(p);
-    });
-
-    if (savedFlagIndex !== -1 && lineNodes[savedFlagIndex]) {
-      activeLineIdx = savedFlagIndex;
-      lineNodes[savedFlagIndex].scrollIntoView({ behavior: 'smooth', block: 'center' });
-    } else {
-      activeLineIdx = 0;
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
+  // Flag Mode
+  const flagBtn = document.getElementById('flagToolBtn');
+  function toggleFlagMode(state) {
+    flagMode = state;
+    document.body.classList.toggle('flag-mode-active', flagMode);
+    flagBtn.classList.toggle('active', flagMode);
+    flagBtn.textContent = flagMode ? "Click any line..." : "🚩 Flag Line";
   }
+  flagBtn.addEventListener('click', () => toggleFlagMode(!flagMode));
 
-  // Navigation
-  document.getElementById('chapterDropdown').addEventListener('change', (e) => loadChapter(parseInt(e.target.value)));
-  document.getElementById('prevBtn').addEventListener('click', () => loadChapter(currentChapterIndex - 1));
-  document.getElementById('nextBtn').addEventListener('click', () => loadChapter(currentChapterIndex + 1));
-
-  // Themes & Fonts
+  // Typography & Styling
   document.getElementById('themeSelector').addEventListener('change', (e) => {
     document.documentElement.setAttribute('data-theme', e.target.value);
     localStorage.setItem('reader_theme', e.target.value);
@@ -396,15 +543,7 @@ let chapters = [];
     document.documentElement.style.setProperty('--font-size', `${fontSize}px`);
   });
 
-  const flagBtn = document.getElementById('flagToolBtn');
-  function toggleFlagMode(state) {
-    flagMode = state;
-    document.body.classList.toggle('flag-mode-active', flagMode);
-    flagBtn.classList.toggle('active', flagMode);
-    flagBtn.textContent = flagMode ? "Click any line..." : "🚩 Flag Line";
-  }
-  flagBtn.addEventListener('click', () => toggleFlagMode(!flagMode));
-
+  // Restore Theme & Font preferences
   const savedTheme = localStorage.getItem('reader_theme');
   if (savedTheme) {
     document.documentElement.setAttribute('data-theme', savedTheme);

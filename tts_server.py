@@ -1,24 +1,22 @@
 import asyncio
 import io
 import logging
+import os
+import re
 import edge_tts
-from flask import Flask, request, send_file
+from flask import Flask, request, jsonify, send_file
 from flask_cors import CORS
+from novel_chapter_extractor import scrape_novel_range
 
-# Silence Flask / Werkzeug HTTP access logs
 log = logging.getLogger('werkzeug')
 log.setLevel(logging.ERROR)
 
 app = Flask(__name__)
 CORS(app)
 
-# Expressive storytelling voice options:
-# Voice ID,Tone & Character,Best For
-# en-US-JennyNeural,"Rich dynamic range, clear emotional cadence","Protagonist perspective, high-drama narration"
-# en-US-AriaNeural,"Versatile, expressive, natural pauses",Conversational dialogue & emotional scenes
-# en-US-AnaNeural,"Youthful, bright, slightly higher pitch",Younger female characters / light novel heroines
-# en-GB-SoniaNeural,"Polished, calm British cadence","Refined, aristocratic, or formal narration"
-# en-GB-LibbyNeural,"Warm, storytelling-oriented tone",Classic fantasy and fairy tale narrative styles
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+NOVEL_FOLDERS_ROOT = os.path.join(BASE_DIR, "novel_folders")
+os.makedirs(NOVEL_FOLDERS_ROOT, exist_ok=True)
 
 async def generate_speech(text: str, voice: str) -> bytes:
     communicate = edge_tts.Communicate(text, voice)
@@ -33,17 +31,71 @@ def synthesize():
     data = request.json or {}
     text = data.get("text", "").strip()
     voice = data.get("voice", "en-US-JennyNeural")
-
     if not text:
         return ("Empty text", 400)
 
     audio_bytes = asyncio.run(generate_speech(text, voice))
-    return send_file(
-        io.BytesIO(audio_bytes),
-        mimetype="audio/mp3",
-        as_attachment=False
-    )
+    return send_file(io.BytesIO(audio_bytes), mimetype="audio/mp3", as_attachment=False)
+
+@app.route("/api/check_chapter", methods=["POST"])
+def check_chapter():
+    data = request.json or {}
+    novel_id = data.get("novel_id", "").strip()
+    chapter_name = data.get("chapter_name", "").strip()
+
+    novel_dir = os.path.join(NOVEL_FOLDERS_ROOT, novel_id)
+    if not os.path.isdir(novel_dir):
+        return jsonify({"folder_found": False, "chapter_found": False})
+
+    files = [f for f in os.listdir(novel_dir) if f.endswith(".txt")]
+    target_filename = f"{chapter_name}.txt"
+
+    def get_sort_key(name):
+        nums = re.findall(r"\d+", name)
+        return int(nums[0]) if nums else 0
+
+    sorted_files = sorted(files, key=get_sort_key)
+    chapter_found = target_filename in files
+
+    return jsonify({
+        "folder_found": True,
+        "chapter_found": chapter_found,
+        "target_chapter": target_filename if chapter_found else None,
+        "chapters": sorted_files
+    })
+
+@app.route("/api/load_chapter", methods=["POST"])
+def load_chapter():
+    data = request.json or {}
+    novel_id = data.get("novel_id", "").strip()
+    chapter_file = data.get("chapter_file", "").strip()
+
+    file_path = os.path.join(NOVEL_FOLDERS_ROOT, novel_id, chapter_file)
+    if not os.path.exists(file_path):
+        return jsonify({"error": "File not found"}), 404
+
+    with open(file_path, "r", encoding="utf-8") as f:
+        lines = [line.strip() for line in f if line.strip()]
+
+    title = lines[0] if lines else chapter_file.replace(".txt", "")
+    content_lines = [l for l in lines[1:] if not l.startswith("===")]
+
+    return jsonify({"title": title, "lines": content_lines})
+
+@app.route("/api/extract", methods=["POST"])
+def extract_chapters():
+    data = request.json or {}
+    novel_id = data.get("novel_id", "").strip()
+    start_slug = data.get("start_slug", "").strip()
+    start_num = int(data.get("start_num", 0))
+    end_num = int(data.get("end_num", 0))
+
+    if not novel_id or not start_slug or start_num <= 0 or end_num < start_num:
+        return jsonify({"success": False, "error": "Invalid extraction parameters"}), 400
+
+    result = scrape_novel_range(novel_id, start_slug, start_num, end_num)
+    return jsonify(result)
 
 if __name__ == "__main__":
-    print("[*] TTS Server running quietly on http://localhost:5005 ...")
+    print("[*] Server running on http://localhost:5005 (TTS & Novel API)...")
     app.run(port=5005)
