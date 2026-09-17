@@ -1,10 +1,8 @@
-import asyncio
 import io
 import json
 import logging
 import os
 import re
-import edge_tts
 from flask import Flask, request, jsonify, send_file
 from flask_cors import CORS
 from novel_chapter_extractor import scrape_novel_range, scrape_fanmtl_range
@@ -19,9 +17,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 NOVEL_FOLDERS_ROOT = os.path.join(BASE_DIR, "novel_folders")
 FAN_FOLDERS_ROOT = os.path.join(BASE_DIR, "fan_folders")
 PROGRESS_FILE = os.path.join(BASE_DIR, "reading_progress.json")
-BGM_FOLDERS_ROOT = os.path.join(BASE_DIR, "bgm_folder")
 
-os.makedirs(BGM_FOLDERS_ROOT, exist_ok=True)
 os.makedirs(NOVEL_FOLDERS_ROOT, exist_ok=True)
 os.makedirs(FAN_FOLDERS_ROOT, exist_ok=True)
 
@@ -52,33 +48,10 @@ def resolve_novel_path(novel_id: str, source: str = "") -> str:
         return fan_path
     return os.path.join(NOVEL_FOLDERS_ROOT, novel_id)
 
-def convert_speed_to_edge_rate(speed: float) -> str:
-    """Converts multiplier speed (0.05x to 2.00x) to Edge-TTS rate string (-95% to +100%)."""
-    clamped_speed = max(0.05, min(2.00, float(speed)))
-    pct = int(round((clamped_speed - 1.0) * 100))
-    return f"{'+' if pct >= 0 else ''}{pct}%"
-
-async def generate_speech(text: str, voice: str, rate: str = "+0%") -> bytes:
-    communicate = edge_tts.Communicate(text, voice, rate=rate)
-    audio_data = bytearray()
-    async for chunk in communicate.stream():
-        if chunk["type"] == "audio":
-            audio_data.extend(chunk["data"])
-    return bytes(audio_data)
-
-@app.route("/synthesize", methods=["POST"])
-def synthesize():
-    data = request.json or {}
-    text = data.get("text", "").strip()
-    voice = data.get("voice", "en-US-JennyNeural")
-    speed = data.get("speed", 1.00)
-
-    if not text:
-        return ("Empty text", 400)
-
-    rate_str = convert_speed_to_edge_rate(speed)
-    audio_bytes = asyncio.run(generate_speech(text, voice, rate=rate_str))
-    return send_file(io.BytesIO(audio_bytes), mimetype="audio/mp3", as_attachment=False)
+@app.route("/")
+def index():
+    """Serves the reading client directly to phone browsers."""
+    return send_file(os.path.join(BASE_DIR, "reader.html"))
 
 @app.route("/api/list_novels", methods=["GET"])
 def list_novels():
@@ -197,35 +170,6 @@ def extract_chapters():
 
     return jsonify(result)
 
-@app.route("/api/list_bgms", methods=["GET"])
-def list_bgms():
-    """Scans bgm_folder for categories and audio files."""
-    catalog = {}
-    if os.path.isdir(BGM_FOLDERS_ROOT):
-        for entry in sorted(os.listdir(BGM_FOLDERS_ROOT)):
-            subfolder_path = os.path.join(BGM_FOLDERS_ROOT, entry)
-            if os.path.isdir(subfolder_path):
-                audio_files = [
-                    f for f in sorted(os.listdir(subfolder_path))
-                    if f.lower().endswith((".mp3", ".wav", ".ogg", ".m4a"))
-                ]
-                if audio_files:
-                    catalog[entry] = audio_files
-    return jsonify(catalog)
-
-@app.route("/api/bgm_track", methods=["GET"])
-def get_bgm_track():
-    """Streams the requested BGM file with auto-detected MIME type."""
-    category = request.args.get("category", "").strip()
-    filename = request.args.get("filename", "").strip()
-
-    target_path = os.path.abspath(os.path.join(BGM_FOLDERS_ROOT, category, filename))
-    if not target_path.startswith(os.path.abspath(BGM_FOLDERS_ROOT)) or not os.path.isfile(target_path):
-        return ("BGM track not found", 404)
-
-    # Omitting explicit mimetype lets Flask deduce the correct type (.mp3, .ogg, .wav, etc.)
-    return send_file(target_path)
-
 if __name__ == "__main__":
-    print("[*] Server running on http://localhost:5005 (TTS & Novel API)...")
-    app.run(port=5005)
+    print("[*] Server running on http://0.0.0.0:5005...")
+    app.run(host="0.0.0.0", port=5005)
