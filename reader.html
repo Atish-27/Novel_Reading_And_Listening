@@ -225,6 +225,19 @@
     <option value="en-GB-SoniaNeural">Sonia (Elegant & Clear - UK)</option>
     <option value="en-GB-LibbyNeural">Libby (Warm & Engaging - UK)</option>
   </select>
+
+  <!-- BGM Controls inside the fixed bar -->
+  <div style="display: flex; align-items: center; gap: 8px; border-left: 1px solid var(--surface-border); padding-left: 10px;">
+    <select id="bgmTrackSelector" style="max-width: 170px;">
+      <option value="">🎵 No BGM</option>
+    </select>
+    <button id="bgmPlayToggleBtn" title="Play or Mute Background Music">▶ BGM</button>
+    <div class="speed-container">
+      <label for="bgmVolumeSlider">BGM:</label>
+      <input type="range" id="bgmVolumeSlider" min="0.00" max="1.00" step="0.02" value="0.25">
+      <span id="bgmVolumeDisplay">25%</span>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -268,6 +281,125 @@
   const localFolderBtn = document.getElementById('localFolderBtn');
 
   const savedSpeed = localStorage.getItem('reader_speech_speed');
+
+
+  // --- Background Music (BGM) Engine ---
+  let bgmAudio = new Audio();
+  bgmAudio.loop = true;
+  let bgmCatalog = {};
+  let isBgmPlaying = false;
+  let bgmVolume = 0.25;
+
+  const bgmSelector = document.getElementById('bgmTrackSelector');
+  const bgmToggleBtn = document.getElementById('bgmPlayToggleBtn');
+  const bgmSlider = document.getElementById('bgmVolumeSlider');
+  const bgmVolDisplay = document.getElementById('bgmVolumeDisplay');
+
+  // Load saved volume
+  const savedBgmVol = localStorage.getItem('reader_bgm_volume');
+  if (savedBgmVol !== null) {
+    bgmVolume = parseFloat(savedBgmVol);
+    bgmSlider.value = bgmVolume.toFixed(2);
+    bgmVolDisplay.textContent = `${Math.round(bgmVolume * 100)}%`;
+  }
+  bgmAudio.volume = bgmVolume;
+
+  bgmSlider.addEventListener('input', (e) => {
+    bgmVolume = parseFloat(e.target.value);
+    bgmAudio.volume = bgmVolume;
+    bgmVolDisplay.textContent = `${Math.round(bgmVolume * 100)}%`;
+    localStorage.setItem('reader_bgm_volume', bgmVolume.toFixed(2));
+  });
+
+  function applySavedBgmSelection() {
+    const saved = localStorage.getItem(getBgmStorageKey());
+    if (saved && bgmSelector.querySelector(`option[value="${saved}"]`)) {
+      bgmSelector.value = saved;
+    } else {
+      bgmSelector.value = "";
+    }
+    updateBgmSource();
+  }
+
+  async function loadBgmCatalog() {
+    try {
+      const res = await fetch(`${API_BASE}/api/list_bgms`);
+      bgmCatalog = await res.json();
+      bgmSelector.innerHTML = '<option value="">🎵 No BGM</option>';
+
+      for (const [category, files] of Object.entries(bgmCatalog)) {
+        const group = document.createElement('optgroup');
+        group.label = category;
+        files.forEach(file => {
+          const opt = document.createElement('option');
+          opt.value = `${category}/${file}`;
+          opt.textContent = file.replace(/\.[^/.]+$/, "");
+          group.appendChild(opt);
+        });
+        bgmSelector.appendChild(group);
+      }
+
+      // Restore novel/chapter default if stored
+      applySavedBgmSelection();
+    } catch (err) {
+      console.warn("Could not load BGM catalog:", err);
+    }
+  }
+  loadBgmCatalog();
+
+  function getBgmStorageKey() {
+    return `bgm_pref_${novelName || 'global'}`;
+  }
+
+  function updateBgmSource() {
+    const selected = bgmSelector.value;
+    if (!selected) {
+      bgmAudio.pause();
+      bgmAudio.src = "";
+      isBgmPlaying = false;
+      bgmToggleBtn.textContent = "▶ BGM";
+      return;
+    }
+
+    const [category, filename] = selected.split('/');
+    const streamUrl = `${API_BASE}/api/bgm_track?category=${encodeURIComponent(category)}&filename=${encodeURIComponent(filename)}`;
+
+    const wasPlaying = isBgmPlaying;
+    bgmAudio.src = streamUrl;
+    bgmAudio.volume = bgmVolume;
+
+    if (wasPlaying) {
+      bgmAudio.play().catch(() => {});
+    }
+  }
+
+  bgmSelector.addEventListener('change', () => {
+    localStorage.setItem(getBgmStorageKey(), bgmSelector.value);
+    const hadSelection = !bgmAudio.src;
+    updateBgmSource();
+    if (hadSelection && bgmSelector.value) {
+      bgmAudio.play().then(() => {
+        isBgmPlaying = true;
+        bgmToggleBtn.textContent = "⏸ BGM";
+      }).catch(() => {});
+    }
+  });
+
+  bgmToggleBtn.addEventListener('click', () => {
+    if (!bgmSelector.value) return;
+
+    if (isBgmPlaying) {
+      bgmAudio.pause();
+      isBgmPlaying = false;
+      bgmToggleBtn.textContent = "▶ BGM";
+    } else {
+      bgmAudio.play().then(() => {
+        isBgmPlaying = true;
+        bgmToggleBtn.textContent = "⏸ BGM";
+      }).catch(e => console.error("Audio playback error:", e));
+    }
+  });
+
   if (savedSpeed) {
     speechRate = parseFloat(savedSpeed);
     speedSlider.value = speechRate.toFixed(2);
@@ -307,6 +439,7 @@
 
     populateChapterDropdown(chaptersList);
     showReaderView();
+    applySavedBgmSelection();
     loadLastSavedPositionOrFirst();
   });
 
@@ -355,6 +488,8 @@
     currentSource = source;
     novelName = id;
 
+    applySavedBgmSelection();
+
     const res = await fetch(`${API_BASE}/api/check_chapter`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -374,7 +509,7 @@
     if (e.key === 'Enter') handleUrlInput();
   });
 
-  async function handleUrlInput() {
+async function handleUrlInput() {
     const rawUrl = document.getElementById('urlInputBox').value.trim();
     if (!rawUrl) return;
 
@@ -402,6 +537,9 @@
       alert("Invalid URL structure! Supported formats:\n- FanMTL: https://www.fanmtl.com/novel/<novel_name>_<num>.html\n- NovelArrow: https://novelarrow.com/chapter/<novel_id>/chapter-<num>-<num>-<slug>");
       return;
     }
+
+    // Restore the saved BGM preference for this novel
+    applySavedBgmSelection();
 
     try {
       const res = await fetch(`${API_BASE}/api/check_chapter`, {

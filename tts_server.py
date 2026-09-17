@@ -19,7 +19,9 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 NOVEL_FOLDERS_ROOT = os.path.join(BASE_DIR, "novel_folders")
 FAN_FOLDERS_ROOT = os.path.join(BASE_DIR, "fan_folders")
 PROGRESS_FILE = os.path.join(BASE_DIR, "reading_progress.json")
+BGM_FOLDERS_ROOT = os.path.join(BASE_DIR, "bgm_folder")
 
+os.makedirs(BGM_FOLDERS_ROOT, exist_ok=True)
 os.makedirs(NOVEL_FOLDERS_ROOT, exist_ok=True)
 os.makedirs(FAN_FOLDERS_ROOT, exist_ok=True)
 
@@ -194,6 +196,35 @@ def extract_chapters():
         result = scrape_novel_range(novel_id, start_slug, start_num, end_num)
 
     return jsonify(result)
+
+@app.route("/api/list_bgms", methods=["GET"])
+def list_bgms():
+    """Scans bgm_folder for categories and audio files."""
+    catalog = {}
+    if os.path.isdir(BGM_FOLDERS_ROOT):
+        for entry in sorted(os.listdir(BGM_FOLDERS_ROOT)):
+            subfolder_path = os.path.join(BGM_FOLDERS_ROOT, entry)
+            if os.path.isdir(subfolder_path):
+                audio_files = [
+                    f for f in sorted(os.listdir(subfolder_path))
+                    if f.lower().endswith((".mp3", ".wav", ".ogg", ".m4a"))
+                ]
+                if audio_files:
+                    catalog[entry] = audio_files
+    return jsonify(catalog)
+
+@app.route("/api/bgm_track", methods=["GET"])
+def get_bgm_track():
+    """Streams the requested BGM file with auto-detected MIME type."""
+    category = request.args.get("category", "").strip()
+    filename = request.args.get("filename", "").strip()
+
+    target_path = os.path.abspath(os.path.join(BGM_FOLDERS_ROOT, category, filename))
+    if not target_path.startswith(os.path.abspath(BGM_FOLDERS_ROOT)) or not os.path.isfile(target_path):
+        return ("BGM track not found", 404)
+
+    # Omitting explicit mimetype lets Flask deduce the correct type (.mp3, .ogg, .wav, etc.)
+    return send_file(target_path)
 
 if __name__ == "__main__":
     print("[*] Server running on http://localhost:5005 (TTS & Novel API)...")
