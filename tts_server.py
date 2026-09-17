@@ -52,6 +52,28 @@ def synthesize():
     audio_bytes = asyncio.run(generate_speech(text, voice))
     return send_file(io.BytesIO(audio_bytes), mimetype="audio/mp3", as_attachment=False)
 
+@app.route("/api/list_novels", methods=["GET"])
+def list_novels():
+    """Returns all downloaded novels stored in novel_folders and fan_folders."""
+    novelarrow_folders = []
+    if os.path.isdir(NOVEL_FOLDERS_ROOT):
+        novelarrow_folders = [
+            d for d in os.listdir(NOVEL_FOLDERS_ROOT)
+            if os.path.isdir(os.path.join(NOVEL_FOLDERS_ROOT, d))
+        ]
+
+    fanmtl_folders = []
+    if os.path.isdir(FAN_FOLDERS_ROOT):
+        fanmtl_folders = [
+            d for d in os.listdir(FAN_FOLDERS_ROOT)
+            if os.path.isdir(os.path.join(FAN_FOLDERS_ROOT, d))
+        ]
+
+    return jsonify({
+        "novelarrow": sorted(novelarrow_folders),
+        "fanmtl": sorted(fanmtl_folders)
+    })
+
 @app.route("/api/check_chapter", methods=["POST"])
 def check_chapter():
     data = request.json or {}

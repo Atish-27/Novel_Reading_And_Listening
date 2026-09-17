@@ -77,7 +77,7 @@
   button:hover { border-color: var(--accent); color: var(--accent); }
   button.active { background: var(--accent); color: #000; border-color: var(--accent); }
 
-  #urlInputBox { width: 280px; }
+  #urlInputBox { width: 220px; }
   #urlInputBox:focus { outline: none; border-color: var(--accent); }
 
   main {
@@ -99,7 +99,6 @@
   p.novel-line.flagged { border-left: 4px solid #ef4444; background: var(--flagged-bg); }
   p.novel-line.speaking-active { background: var(--highlight); border-left: 4px solid var(--accent); }
 
-  /* Extractor Sub-Page Panel */
   .extractor-card {
     background: var(--surface); border: 1px solid var(--surface-border);
     border-radius: 12px; padding: 24px; margin-top: 20px;
@@ -128,8 +127,18 @@
 
 <header>
   <div class="controls-group">
-    <input type="text" id="urlInputBox" placeholder="Paste URL: NovelArrow or FanMTL...">
+    <!-- Local Folder Picker & Stored Server Folders -->
+    <input type="file" id="localFolderInput" webkitdirectory directory multiple class="hidden">
+    <button id="localFolderBtn" title="Choose a folder of .txt chapters from your disk">📂 Local Folder</button>
+    <select id="serverNovelsDropdown">
+      <option value="">📚 Saved Novels...</option>
+    </select>
+
+    <!-- Online URL extraction -->
+    <input type="text" id="urlInputBox" placeholder="Novel URL...">
     <button id="urlLoadBtn">🔍 Open</button>
+
+    <!-- Chapter Navigation -->
     <select id="chapterDropdown"><option>Choose Chapter...</option></select>
     <button id="prevBtn">◀ Prev</button>
     <button id="nextBtn">Next ▶</button>
@@ -165,14 +174,14 @@
 
 <main id="contentArea">
   <div id="readerView">
-    <div class="chapter-heading" id="chapTitle">Paste a NovelArrow link above to begin</div>
+    <div class="chapter-heading" id="chapTitle">Choose a local folder or paste a URL above</div>
     <div id="linesContainer"></div>
   </div>
 
   <!-- Fallback Extractor Panel -->
   <div id="extractorView" class="extractor-card hidden">
     <h2>Chapter Not Found Locally</h2>
-    <p>The chapter or novel folder is missing from <code>novel_folders/</code>. Confirm the parameters below to download directly via <code>novel_chapter_extractor.py</code>:</p>
+    <p>The chapter or novel folder is missing. Confirm the parameters below to download directly via <code>novel_chapter_extractor.py</code>:</p>
 
     <div class="box-grid">
       <div class="box-field">
@@ -211,13 +220,16 @@
 <script>
   const API_BASE = "http://localhost:5005";
 
-  let currentSource = "novelarrow"; // 'novelarrow' or 'fanmtl'
+  let currentSource = "novelarrow";
   let novelName = "";
   let currentChapterSlug = "";
   let chaptersList = [];
   let currentChapterIndex = -1;
   let flagMode = false;
   let fontSize = 19;
+
+  let isDiskMode = false;
+  let diskFiles = [];
 
   let lineNodes = [];
   let activeLineIdx = 0;
@@ -229,9 +241,108 @@
   const chapTitle = document.getElementById('chapTitle');
   const linesContainer = document.getElementById('linesContainer');
   const chapterDropdown = document.getElementById('chapterDropdown');
+  const serverNovelsDropdown = document.getElementById('serverNovelsDropdown');
   const statusEl = document.getElementById('engineStatus');
   const playBtn = document.getElementById('ttsPlayBtn');
   const voiceSelect = document.getElementById('voicePersona');
+
+  const localFolderInput = document.getElementById('localFolderInput');
+  const localFolderBtn = document.getElementById('localFolderBtn');
+
+  // Trigger file directory dialog
+  localFolderBtn.addEventListener('click', () => localFolderInput.click());
+
+  // Handle local folder selection from user's hard drive
+  localFolderInput.addEventListener('change', async (e) => {
+    const rawFiles = Array.from(e.target.files).filter(f => f.name.toLowerCase().endsWith('.txt'));
+    if (!rawFiles.length) {
+      alert("No .txt chapter files found in the selected folder.");
+      return;
+    }
+
+    isDiskMode = true;
+
+    // Natural numerical sorting (e.g. 1, 2, 10 instead of 1, 10, 2)
+    function extractNum(name) {
+      const match = name.match(/\d+/g);
+      return match ? parseInt(match[match.length - 1], 10) : 0;
+    }
+    rawFiles.sort((a, b) => {
+      const diff = extractNum(a.name) - extractNum(b.name);
+      return diff !== 0 ? diff : a.name.localeCompare(b.name, undefined, { numeric: true });
+    });
+
+    diskFiles = rawFiles;
+    novelName = rawFiles[0].webkitRelativePath.split('/')[0] || "Local_Novel";
+    chaptersList = rawFiles.map(f => f.name);
+
+    populateChapterDropdown(chaptersList);
+    showReaderView();
+    loadChapterByIndex(0);
+  });
+
+  // Fetch downloaded novel folders from backend
+  async function loadServerNovels() {
+    try {
+      const res = await fetch(`${API_BASE}/api/list_novels`);
+      const data = await res.json();
+
+      serverNovelsDropdown.innerHTML = '<option value="">📚 Saved Novels...</option>';
+
+      if (data.novelarrow && data.novelarrow.length > 0) {
+        const group = document.createElement('optgroup');
+        group.label = "NovelArrow";
+        data.novelarrow.forEach(novel => {
+          const opt = document.createElement('option');
+          opt.value = `novelarrow:${novel}`;
+          opt.textContent = novel;
+          group.appendChild(opt);
+        });
+        serverNovelsDropdown.appendChild(group);
+      }
+
+      if (data.fanmtl && data.fanmtl.length > 0) {
+        const group = document.createElement('optgroup');
+        group.label = "FanMTL";
+        data.fanmtl.forEach(novel => {
+          const opt = document.createElement('option');
+          opt.value = `fanmtl:${novel}`;
+          opt.textContent = novel;
+          group.appendChild(opt);
+        });
+        serverNovelsDropdown.appendChild(group);
+      }
+    } catch (err) {
+      console.warn("Could not retrieve stored novels:", err);
+    }
+  }
+  loadServerNovels();
+
+  serverNovelsDropdown.addEventListener('change', async (e) => {
+    const val = e.target.value;
+    if (!val) return;
+
+    isDiskMode = false;
+    const [source, id] = val.split(':');
+    currentSource = source;
+    novelName = id;
+
+    const res = await fetch(`${API_BASE}/api/check_chapter`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ novel_id: novelName, chapter_name: "", source: currentSource })
+    });
+    const data = await res.json();
+
+    if (data.chapters && data.chapters.length > 0) {
+      populateChapterDropdown(data.chapters);
+      showReaderView();
+
+      const lastSavedFile = localStorage.getItem(`${novelName}_last_chapter_file`);
+      const targetIdx = lastSavedFile ? data.chapters.indexOf(lastSavedFile) : 0;
+      loadChapterByIndex(targetIdx !== -1 ? targetIdx : 0);
+    }
+  });
 
   document.getElementById('urlLoadBtn').addEventListener('click', handleUrlInput);
   document.getElementById('urlInputBox').addEventListener('keydown', (e) => {
@@ -242,11 +353,10 @@
     const rawUrl = document.getElementById('urlInputBox').value.trim();
     if (!rawUrl) return;
 
+    isDiskMode = false;
     let startNum = 1;
 
-    // 1. FanMTL Pattern: https://www.fanmtl.com/novel/<novel_name>_<num>.html
     const fanmtlPattern = /^https?:\/\/(?:www\.)?fanmtl\.com\/novel\/([a-zA-Z0-9_-]+)_(\d+)\.html$/i;
-    // 2. NovelArrow Pattern: https://novelarrow.com/chapter/<novel_id>/<chapter_slug>
     const arrowPattern = /^https?:\/\/[^\/]+\/chapter\/([^\/]+)\/(chapter(-[0-9]+){2}.*)$/i;
 
     const fanMatch = rawUrl.match(fanmtlPattern);
@@ -343,7 +453,8 @@
         return;
       }
 
-      statusMsg.textContent = `Done! Scraped ${data.saved.length} chapters into ${currentSource === "fanmtl" ? "fan_folders" : "novel_folders"}.`;
+      statusMsg.textContent = `Done! Scraped ${data.saved.length} chapters.`;
+      loadServerNovels();
 
       const checkRes = await fetch(`${API_BASE}/api/check_chapter`, {
         method: "POST",
@@ -370,7 +481,7 @@
     files.forEach((file, idx) => {
       const opt = document.createElement('option');
       opt.value = idx;
-      opt.textContent = file.replace('.txt', '');
+      opt.textContent = file.replace(/\.txt$/i, '');
       chapterDropdown.appendChild(opt);
     });
   }
@@ -384,24 +495,37 @@
     const chapterFile = chaptersList[index];
     localStorage.setItem(`${novelName}_last_chapter_file`, chapterFile);
 
-    const res = await fetch(`${API_BASE}/api/load_chapter`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        novel_id: novelName,
-        chapter_file: chapterFile,
-        source: currentSource
-      })
-    });
+    if (isDiskMode) {
+      const file = diskFiles[index];
+      const rawText = await file.text();
+      const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const title = lines[0] || file.name.replace(/\.txt$/i, '');
+      const contentLines = lines.slice(1).filter(l => !l.startsWith("==="));
+      renderChapterView(title, contentLines, chapterFile);
+    } else {
+      const res = await fetch(`${API_BASE}/api/load_chapter`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          novel_id: novelName,
+          chapter_file: chapterFile,
+          source: currentSource
+        })
+      });
 
-    const data = await res.json();
-    chapTitle.textContent = data.title;
+      const data = await res.json();
+      renderChapterView(data.title, data.lines, chapterFile);
+    }
+  }
+
+  function renderChapterView(title, lines, chapterFile) {
+    chapTitle.textContent = title;
     linesContainer.innerHTML = "";
     lineNodes = [];
 
     const savedFlagIndex = parseInt(localStorage.getItem(`flag_${novelName}_${chapterFile}`)) ?? -1;
 
-    data.lines.forEach((text, idx) => {
+    lines.forEach((text, idx) => {
       const p = document.createElement('p');
       p.className = 'novel-line';
       p.dataset.index = idx;
