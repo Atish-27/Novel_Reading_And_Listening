@@ -55,20 +55,23 @@ def is_boilerplate(line: str) -> bool:
     return False
 
 def clean_paragraph(raw_text: str) -> str:
-    """Normalizes whitespace, decodes entities, and fixes punctuation artifacts."""
-    # 1. Decode escaped unicode like \u0026 or \u2014
-    text = decode_unicode_escapes(raw_text)
+    """Normalizes whitespace, unescapes characters, and fixes punctuation artifacts."""
+    # 1. Unescape JSON/string literal slashes (fixes \" -> " and \\' -> ')
+    text = raw_text.replace('\\"', '"').replace("\\'", "'").replace('\\/', '/')
 
-    # 2. Decode HTML entities (&amp;, &quot;, &#39;, etc.)
+    # 2. Decode escaped unicode like \u0026, \u2014, \u003c
+    text = decode_unicode_escapes(text)
+
+    # 3. Decode HTML entities (&amp;, &quot;, &#39;, etc.)
     text = html.unescape(text)
 
-    # 3. Strip internal HTML tags (e.g., <span>, <em>) if present
+    # 4. Strip leftover internal HTML tags (e.g., <span>, <em>) if present
     text = re.sub(r"<[^>]+>", "", text)
 
-    # 4. Fix any mojibake sequences
+    # 5. Fix any mojibake sequences
     text = fix_mojibake(text)
 
-    # 5. Normalize whitespace
+    # 6. Normalize whitespace
     text = re.sub(r"[ \t]+", " ", text).strip()
     return text
 
