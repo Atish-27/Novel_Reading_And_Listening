@@ -517,24 +517,27 @@ async function handleUrlInput() {
     let startNum = 1;
 
     const fanmtlPattern = /^https?:\/\/(?:www\.)?fanmtl\.com\/novel\/([a-zA-Z0-9_-]+)_(\d+)\.html$/i;
-    const arrowPattern = /^https?:\/\/[^\/]+\/chapter\/([^\/]+)\/(chapter(-[0-9]+){2}.*)$/i;
+    // Matches any domain with either /chapter/ or /book/
+    const dynamicChapterPattern = /^(https?:\/\/[^\/]+)\/(?:chapter|book)\/([^\/]+)\/(chapter(-[0-9]+){2}.*)$/i;
 
     const fanMatch = rawUrl.match(fanmtlPattern);
-    const arrowMatch = rawUrl.match(arrowPattern);
+    const chapterMatch = rawUrl.match(dynamicChapterPattern);
 
     if (fanMatch) {
       currentSource = "fanmtl";
       novelName = fanMatch[1];
       startNum = parseInt(fanMatch[2]);
       currentChapterSlug = `chapter-${startNum}-${novelName}`;
-    } else if (arrowMatch) {
-      currentSource = "novelarrow";
-      novelName = arrowMatch[1];
-      currentChapterSlug = arrowMatch[2];
+      window.activeBaseUrl = null;
+    } else if (chapterMatch) {
+      window.activeBaseUrl = chapterMatch[1]; // e.g. "https://novelping.com"
+      currentSource = "novelarrow";           // Reuses existing novel_folders/ storage
+      novelName = chapterMatch[2];
+      currentChapterSlug = chapterMatch[3];
       const numMatch = currentChapterSlug.match(/chapter-(\d+)/);
       startNum = numMatch ? parseInt(numMatch[1]) : 1;
     } else {
-      alert("Invalid URL structure! Supported formats:\n- FanMTL: https://www.fanmtl.com/novel/<novel_name>_<num>.html\n- NovelArrow: https://novelarrow.com/chapter/<novel_id>/chapter-<num>-<num>-<slug>");
+      alert("Invalid URL structure! Supported formats:\n- FanMTL: https://www.fanmtl.com/novel/<novel_name>_<num>.html\n- Novel Readers: https://<domain>/(chapter|book)/<novel_id>/chapter-<num>-<num>-<slug>");
       return;
     }
 

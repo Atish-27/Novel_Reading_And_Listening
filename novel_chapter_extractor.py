@@ -60,51 +60,99 @@ def clean_paragraph(raw_text: str) -> str:
 # ==================== NovelArrow Logic ====================
 
 def parse_novelarrow_page(html_text: str):
+    # 1. Target the exact text container: <div id="chr-content" class="chr-c" ...>
+    content_match = re.search(
+        r'<div[^>]+id=["\']chr-content["\'][^>]*>(.*?)</div>\s*(?:<div|<nav|<footer|</body>)',
+        html_text,
+        re.DOTALL | re.IGNORECASE
+    )
+    raw_body = content_match.group(1) if content_match else ""
+
+    # Remove ad slots and script/style tags inside the content
+    raw_body = re.sub(r'<div[^>]+class=["\'][^"\']*js-ad-slot[^"\']*["\'][^>]*>.*?</div>', '', raw_body, flags=re.DOTALL | re.IGNORECASE)
+    raw_body = re.sub(r'<script.*?>.*?</script>', '', raw_body, flags=re.DOTALL | re.IGNORECASE)
+
+    # 2. Extract clean paragraphs
+    paragraphs = re.findall(r'<p[^>]*>(.*?)</p>', raw_body, flags=re.DOTALL | re.IGNORECASE)
+    clean_paras = []
+    for p in paragraphs:
+        cleaned = clean_paragraph(p)
+        if not cleaned or is_boilerplate(cleaned) or cleaned.startswith("©"):
+            continue
+        clean_paras.append(cleaned)
+    body_text = "\n\n".join(clean_paras)
+
+    # 3. Chapter ID (from data-chapter-id or fallback regex)
+    chap_id_m = re.search(r'data-chapter-id=["\']([^"\']+)["\']', html_text, re.IGNORECASE)
+    if not chap_id_m:
+        chap_id_m = re.search(r'\\"initialChapterId\\":\s*\\"(.*?)\\"', html_text)
+    chapter_id = chap_id_m.group(1) if chap_id_m else None
+
+    # Novel ID
     novel_id_m = re.search(r'\\"initialNovelId\\":\s*\\"(.*?)\\"', html_text)
-    chapter_id_m = re.search(r'\\"initialChapterId\\":\s*\\"(.*?)\\"', html_text)
-    title_m = re.search(r'\\"chapter_name\\":\s*\\"(.*?)\\"', html_text)
-    next_m = re.search(r'\\"nextChapter\\":\s*\{.*?\\"chapter_id\\":\s*\\"(.*?)\\"', html_text)
-
     novel_id = novel_id_m.group(1) if novel_id_m else None
-    chapter_id = chapter_id_m.group(1) if chapter_id_m else None
-    next_chapter_id = next_m.group(1) if next_m else None
 
-    raw_title = title_m.group(1) if title_m else (chapter_id or "Unknown Chapter")
-    chapter_title = clean_paragraph(raw_title)
-
+    # Chapter Number
     chapter_num = None
     if chapter_id:
         num_m = re.search(r'chapter-(\d+)', chapter_id)
         if num_m:
             chapter_num = int(num_m.group(1))
 
-    paragraphs = re.findall(r'(?:\\u003cp\\u003e|<p>)(.*?)(?:\\u003c/p\\u003e|</p>)', html_text)
-    clean_paras = [
-        cleaned for p in paragraphs
-        if (cleaned := clean_paragraph(p)) and not cleaned.startswith("©") and not is_boilerplate(cleaned)
-    ]
+    # 4. Title Extraction: Check <h4> / <h2> above the chapter or page <title>
+    title_m = re.search(r'<h[1-4][^>]*>(Chapter\s*\d+[^<]*)</h[1-4]>', html_text, re.IGNORECASE)
+    if title_m:
+        chapter_title = clean_paragraph(title_m.group(1))
+    else:
+        t_m = re.search(r'<title>(.*?)</title>', html_text, re.IGNORECASE)
+        if t_m:
+            chapter_title = clean_paragraph(t_m.group(1)).split(" - ")[0].strip()
+        else:
+            chapter_title = chapter_id or "Unknown Chapter"
 
-    body_text = "\n\n".join(clean_paras)
+    # 5. Next Chapter link detection: Target the Next Chapter anchor
+    # Typical markup: <a href=".../chapter-261-..." ...>Next Chapter</a> or id="next_chap"
+    next_m = re.search(
+        r'<a[^>]+href=["\'](?:[^"\']*/)?(chapter-[^"\'?#]+)["\'][^>]*>(?:(?!</a>).)*?(?:Next|Next Chapter)',
+        html_text,
+        re.DOTALL | re.IGNORECASE
+    )
+    if not next_m:
+        next_m = re.search(r'<a[^>]+id=["\']next_chap["\'][^>]+href=["\'](?:[^"\']*/)?(chapter-[^"\'?#]+)["\']', html_text, re.IGNORECASE)
+    if not next_m:
+        next_m = re.search(r'\\"nextChapter\\":\s*\{.*?\\"chapter_id\\":\s*\\"(.*?)\\"', html_text)
+
+    next_chapter_id = next_m.group(1) if next_m else None
+
     return novel_id, chapter_id, chapter_num, chapter_title, body_text, next_chapter_id
 
-def scrape_novel_range(novel_id: str, start_slug: str, start_num: int, end_num: int) -> dict:
+
+def scrape_novel_range(novel_id: str, start_slug: str, start_num: int, end_num: int, base_url: str = None) -> dict:
     out_dir = os.path.join(NOVEL_FOLDERS_ROOT, novel_id)
     os.makedirs(out_dir, exist_ok=True)
 
     current_slug = start_slug
-    base_url = f"https://novelarrow.com/chapter/{novel_id}"
+    root_domain = (base_url.rstrip("/") if base_url else "https://novelping.com")
+    chapter_endpoint = f"{root_domain}/book/{novel_id}"
     saved_files = []
 
-    print(f"[*] [NovelArrow] Novel : {novel_id}")
+    print(f"[*] [Scraper] Target Origin: {root_domain}")
+    print(f"[*] [Scraper] Novel        : {novel_id}")
     print(f"[*] Range : Chapter {start_num} to {end_num}")
     print(f"[*] Output Dir : {out_dir}\n")
 
-    while current_slug:
-        url = f"{base_url}/{current_slug}"
+    current_chap_expected = start_num
+
+    while current_slug and current_chap_expected <= end_num:
+        url = f"{chapter_endpoint}/{current_slug}"
         print(f"[>] Fetching: {current_slug} ...", end=" ")
 
         try:
             resp = requests.get(url, headers=HEADERS, timeout=15)
+            if resp.status_code == 404:
+                # Fallback to /chapter/ route if /book/ 404s
+                fallback_url = f"{root_domain}/chapter/{novel_id}/{current_slug}"
+                resp = requests.get(fallback_url, headers=HEADERS, timeout=15)
             resp.raise_for_status()
             resp.encoding = "utf-8"
         except Exception as e:
@@ -113,9 +161,10 @@ def scrape_novel_range(novel_id: str, start_slug: str, start_num: int, end_num: 
 
         (n_id, chap_id, chap_num, title, body, next_slug) = parse_novelarrow_page(resp.text)
         actual_id = chap_id or current_slug
+        effective_num = chap_num or current_chap_expected
 
-        if chap_num and chap_num > end_num:
-            print(f"\nReached chapter {chap_num} > {end_num}. Done!")
+        if effective_num > end_num:
+            print(f"\nReached chapter {effective_num} > {end_num}. Done!")
             break
 
         file_name = f"{actual_id}.txt"
@@ -128,15 +177,18 @@ def scrape_novel_range(novel_id: str, start_slug: str, start_num: int, end_num: 
         saved_files.append(file_name)
         print(f"Saved -> {file_name}")
 
-        if chap_num and chap_num >= end_num:
+        if effective_num >= end_num:
             print(f"\nSuccessfully reached target end chapter {end_num}!")
             break
 
+        # Fallback to sequential numeric slug if next_slug could not be parsed
         if not next_slug or next_slug == "null":
-            print("\nNo further chapter available. Done!")
-            break
+            current_chap_expected = effective_num + 1
+            current_slug = f"chapter-{current_chap_expected}"
+        else:
+            current_slug = next_slug
+            current_chap_expected = effective_num + 1
 
-        current_slug = next_slug
         time.sleep(0.8)
 
     return {"success": True, "saved": saved_files, "novel_id": novel_id}
