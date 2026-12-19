@@ -12,3 +12,18 @@ reading_progress.json
 download_bgms.py
 bgm_folder
 download_bgms
+
+# Secrets & environment files
+.env
+.env.local
+.streamlit/secrets.toml
+
+# Python cache & virtual environments
+__pycache__/
+*.pyc
+.venv_novel/
+
+# Local downloaded audio / novels (cloud storage handles these now)
+*.mp3
+bgm_folder/
+API_Keys_and_Others_for_Novel_Reading_Project.md
