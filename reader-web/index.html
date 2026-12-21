@@ -1,0 +1,615 @@
+<!doctype html>
+<html lang="en" data-theme="pitch-black" data-font="merriweather">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Novel Reader Studio</title>
+
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link
+            href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=EB+Garamond:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600&family=Lora:ital,wght@0,400;0,600;1,400&family=Merriweather:ital,wght@0,300;0,400;0,700;1,300&family=Nunito:wght@400;600&family=Open+Sans:wght@400;600&family=Playfair+Display:ital,wght@0,600;1,400&family=Roboto+Slab:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap"
+            rel="stylesheet"
+        />
+        <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+        <style>
+            :root {
+                --font-size: 19px;
+                --line-height: 1.85;
+                --max-w: 800px;
+            }
+
+            [data-theme="pitch-black"] {
+                --bg: #000000;
+                --surface: #101010;
+                --surface-border: #222222;
+                --text: #d8d8d8;
+                --text-muted: #757575;
+                --accent: #d4a373;
+                --highlight: rgba(212, 163, 115, 0.28);
+                --flagged-bg: rgba(220, 38, 38, 0.22);
+            }
+            [data-theme="midnight-blue"] {
+                --bg: #0b0f19;
+                --surface: #131b2e;
+                --surface-border: #1f2d4d;
+                --text: #cbd5e1;
+                --text-muted: #64748b;
+                --accent: #38bdf8;
+                --highlight: rgba(56, 189, 248, 0.25);
+                --flagged-bg: rgba(239, 68, 68, 0.22);
+            }
+            [data-theme="warm-amber"] {
+                --bg: #15120e;
+                --surface: #221c16;
+                --surface-border: #382e24;
+                --text: #e6dfd5;
+                --text-muted: #8c8273;
+                --accent: #f59e0b;
+                --highlight: rgba(245, 158, 11, 0.25);
+                --flagged-bg: rgba(220, 38, 38, 0.24);
+            }
+            [data-theme="emerald-dusk"] {
+                --bg: #061410;
+                --surface: #0c241d;
+                --surface-border: #164034;
+                --text: #d1fae5;
+                --text-muted: #6ee7b7;
+                --accent: #10b981;
+                --highlight: rgba(16, 185, 129, 0.28);
+                --flagged-bg: rgba(239, 68, 68, 0.24);
+            }
+            [data-theme="amethyst-night"] {
+                --bg: #120b18;
+                --surface: #1e1328;
+                --surface-border: #332044;
+                --text: #e9d5ff;
+                --text-muted: #a855f7;
+                --accent: #c084fc;
+                --highlight: rgba(192, 132, 252, 0.28);
+                --flagged-bg: rgba(244, 63, 94, 0.24);
+            }
+
+            [data-font="merriweather"] {
+                font-family: "Merriweather", Georgia, serif;
+            }
+            [data-font="lora"] {
+                font-family: "Lora", serif;
+            }
+            [data-font="garamond"] {
+                font-family: "EB Garamond", serif;
+            }
+            [data-font="sourceserif"] {
+                font-family: "Source Serif 4", serif;
+            }
+            [data-font="playfair"] {
+                font-family: "Playfair Display", serif;
+            }
+            [data-font="cinzel"] {
+                font-family: "Cinzel", serif;
+            }
+            [data-font="robotoslab"] {
+                font-family: "Roboto Slab", serif;
+            }
+            [data-font="inter"] {
+                font-family: "Inter", sans-serif;
+            }
+            [data-font="nunito"] {
+                font-family: "Nunito", sans-serif;
+            }
+            [data-font="opensans"] {
+                font-family: "Open Sans", sans-serif;
+            }
+
+            * {
+                box-sizing: border-box;
+                margin: 0;
+                padding: 0;
+            }
+            body {
+                background: var(--bg);
+                color: var(--text);
+                min-height: 100vh;
+                display: flex;
+                flex-direction: column;
+                transition:
+                    background 0.25s ease,
+                    color 0.25s ease;
+            }
+
+            header {
+                position: sticky;
+                top: 0;
+                z-index: 100;
+                background: var(--surface);
+                border-bottom: 1px solid var(--surface-border);
+                padding: 10px 16px;
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                justify-content: space-between;
+                gap: 10px;
+                box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+            }
+            .controls-group {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                flex-wrap: wrap;
+            }
+
+            button,
+            select,
+            input[type="text"],
+            a.studio-btn {
+                background: var(--bg);
+                color: var(--text);
+                border: 1px solid var(--surface-border);
+                padding: 7px 12px;
+                border-radius: 8px;
+                font-size: 13px;
+                font-weight: 600;
+                transition: all 0.2s;
+                text-decoration: none;
+            }
+            button,
+            a.studio-btn {
+                cursor: pointer;
+            }
+            button:hover,
+            a.studio-btn:hover {
+                border-color: var(--accent);
+                color: var(--accent);
+            }
+            button.active {
+                background: var(--accent);
+                color: #000;
+                border-color: var(--accent);
+            }
+
+            main {
+                flex: 1;
+                width: 100%;
+                max-width: var(--max-w);
+                margin: 28px auto;
+                padding: 0 20px 140px 20px;
+                font-size: var(--font-size);
+                line-height: var(--line-height);
+            }
+            .chapter-heading {
+                margin-bottom: 30px;
+                padding-bottom: 14px;
+                border-bottom: 2px solid var(--surface-border);
+                color: var(--accent);
+                font-size: 1.4em;
+                font-weight: 700;
+            }
+            p.novel-line {
+                margin-bottom: 1.35em;
+                padding: 6px 12px;
+                border-radius: 6px;
+                cursor: default;
+                transition: background 0.15s ease;
+            }
+            body.flag-mode-active p.novel-line {
+                cursor: pointer;
+            }
+            body.flag-mode-active p.novel-line:hover {
+                outline: 2px dashed var(--accent);
+            }
+            p.novel-line.flagged {
+                border-left: 4px solid #ef4444;
+                background: var(--flagged-bg);
+            }
+
+            .audio-bar {
+                position: fixed;
+                bottom: 0;
+                left: 0;
+                right: 0;
+                background: var(--surface);
+                border-top: 1px solid var(--surface-border);
+                padding: 10px 16px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 10px;
+                z-index: 100;
+                box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.5);
+                flex-wrap: wrap;
+            }
+            .status-tag {
+                font-size: 12px;
+                color: var(--accent);
+                font-weight: bold;
+            }
+            .speed-container {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                font-size: 12px;
+                background: var(--bg);
+                padding: 4px 10px;
+                border-radius: 8px;
+                border: 1px solid var(--surface-border);
+            }
+            .speed-container input[type="range"] {
+                width: 85px;
+                accent-color: var(--accent);
+                cursor: pointer;
+            }
+            audio {
+                height: 34px;
+                max-width: 280px;
+            }
+        </style>
+    </head>
+    <body>
+        <header>
+            <div class="controls-group">
+                <select id="sourceSelector">
+                    <option value="novelarrow">NovelPing / Arrow</option>
+                    <option value="fanmtl">FanMTL</option>
+                </select>
+                <select id="novelDropdown">
+                    <option value="">📚 Choose Novel...</option>
+                </select>
+                <select id="chapterDropdown">
+                    <option value="">Chapter...</option>
+                </select>
+                <button id="prevBtn">◀ Prev</button>
+                <button id="nextBtn">Next ▶</button>
+            </div>
+
+            <div class="controls-group">
+                <select id="themeSelector">
+                    <option value="pitch-black">Pitch Black</option>
+                    <option value="midnight-blue">Midnight Blue</option>
+                    <option value="warm-amber">Warm Amber</option>
+                    <option value="emerald-dusk">Emerald Dusk</option>
+                    <option value="amethyst-night">Amethyst Night</option>
+                </select>
+                <select id="fontSelector">
+                    <option value="merriweather">Merriweather</option>
+                    <option value="lora">Lora</option>
+                    <option value="garamond">EB Garamond</option>
+                    <option value="sourceserif">Source Serif</option>
+                    <option value="playfair">Playfair</option>
+                    <option value="cinzel">Cinzel</option>
+                    <option value="robotoslab">Roboto Slab</option>
+                    <option value="inter">Inter</option>
+                    <option value="nunito">Nunito</option>
+                    <option value="opensans">Open Sans</option>
+                </select>
+                <button id="sizeDown">A-</button>
+                <button id="sizeUp">A+</button>
+                <button
+                    id="flagToolBtn"
+                    title="Set your single bookmark flag for this novel"
+                >
+                    🚩 Flag Line
+                </button>
+                <a
+                    class="studio-btn"
+                    href="https://novel-audio-studio.streamlit.app/"
+                    target="_blank"
+                    rel="noopener"
+                    >🎧 Audio Studio</a
+                >
+            </div>
+        </header>
+
+        <main>
+            <div class="chapter-heading" id="chapTitle">
+                Select a novel above to start reading
+            </div>
+            <div id="linesContainer"></div>
+        </main>
+
+        <div class="audio-bar">
+            <span class="status-tag" id="audioStatus">No chapter loaded</span>
+            <button id="skipBackBtn">⏪ -10s</button>
+            <audio id="chapterAudio" controls preload="none"></audio>
+            <button id="skipFwdBtn">⏩ +10s</button>
+            <div class="speed-container">
+                <label for="audioSpeed">Speed:</label>
+                <input
+                    type="range"
+                    id="audioSpeed"
+                    min="0.75"
+                    max="2.0"
+                    step="0.05"
+                    value="1.0"
+                />
+                <span id="speedVal">1.00x</span>
+            </div>
+        </div>
+
+        <script>
+            // --- Supabase Config (Publishable / anon key only — safe for browser) ---
+            const SUPABASE_URL = "https://ljvtofxhvtwdxzbwnttj.supabase.co";
+            const SUPABASE_ANON_KEY =
+                "sb_publishable_fvf-u82k-rESBr3vG7kuAg_EjvUetjd";
+            const BUCKET = "novel-studio";
+
+            const sb = window.supabase.createClient(
+                SUPABASE_URL,
+                SUPABASE_ANON_KEY,
+            );
+
+            let currentSource = "novelarrow";
+            let currentNovel = "";
+            let chaptersList = [];
+            let currentChapterIndex = -1;
+            let flagMode = false;
+            let fontSize = 19;
+
+            const sourceSelector = document.getElementById("sourceSelector");
+            const novelDropdown = document.getElementById("novelDropdown");
+            const chapterDropdown = document.getElementById("chapterDropdown");
+            const chapTitle = document.getElementById("chapTitle");
+            const linesContainer = document.getElementById("linesContainer");
+            const flagBtn = document.getElementById("flagToolBtn");
+            const chapterAudio = document.getElementById("chapterAudio");
+            const audioStatus = document.getElementById("audioStatus");
+            const audioSpeed = document.getElementById("audioSpeed");
+            const speedVal = document.getElementById("speedVal");
+
+            function sortKey(name) {
+                const m = name.match(/\d+/);
+                return m ? parseInt(m[0], 10) : 0;
+            }
+
+            async function loadNovels() {
+                currentSource = sourceSelector.value;
+                novelDropdown.innerHTML =
+                    '<option value="">📚 Loading...</option>';
+                const { data, error } = await sb.storage
+                    .from(BUCKET)
+                    .list(`chapters/${currentSource}`);
+                if (error || !data) {
+                    novelDropdown.innerHTML =
+                        '<option value="">No novels found</option>';
+                    return;
+                }
+                novelDropdown.innerHTML =
+                    '<option value="">📚 Choose Novel...</option>';
+                data.map((i) => i.name)
+                    .filter(Boolean)
+                    .sort()
+                    .forEach((novel) => {
+                        const opt = document.createElement("option");
+                        opt.value = novel;
+                        opt.textContent = novel;
+                        novelDropdown.appendChild(opt);
+                    });
+            }
+
+            async function loadChaptersAndJump(novelId) {
+                currentNovel = novelId;
+                if (!novelId) return;
+
+                const { data, error } = await sb.storage
+                    .from(BUCKET)
+                    .list(`chapters/${currentSource}/${novelId}`);
+                if (error || !data) return;
+
+                chaptersList = data
+                    .map((i) => i.name)
+                    .filter((n) => n.endsWith(".txt"))
+                    .sort((a, b) => sortKey(a) - sortKey(b));
+                chapterDropdown.innerHTML = "";
+                chaptersList.forEach((f, idx) => {
+                    const opt = document.createElement("option");
+                    opt.value = idx;
+                    opt.textContent = f.replace(/\.txt$/i, "");
+                    chapterDropdown.appendChild(opt);
+                });
+
+                // Fetch single saved reading flag for this novel
+                const { data: prog } = await sb
+                    .from("reading_progress")
+                    .select("*")
+                    .eq("novel_id", novelId)
+                    .maybeSingle();
+
+                if (prog && prog.chapter_file) {
+                    const idx = chaptersList.indexOf(prog.chapter_file);
+                    if (idx !== -1) {
+                        await loadChapterByIndex(idx, prog.line_idx);
+                        return;
+                    }
+                }
+                if (chaptersList.length > 0) loadChapterByIndex(0, -1);
+            }
+
+            async function loadChapterByIndex(index, flaggedLine = -1) {
+                if (index < 0 || index >= chaptersList.length) return;
+                currentChapterIndex = index;
+                chapterDropdown.value = index;
+                const chapterFile = chaptersList[index];
+
+                const txtUrl = sb.storage
+                    .from(BUCKET)
+                    .getPublicUrl(
+                        `chapters/${currentSource}/${currentNovel}/${chapterFile}`,
+                    ).data.publicUrl;
+                const resp = await fetch(txtUrl);
+                if (!resp.ok) {
+                    chapTitle.textContent = "Failed to load chapter text.";
+                    return;
+                }
+                const raw = await resp.text();
+                const lines = raw
+                    .split(/\r?\n/)
+                    .map((l) => l.trim())
+                    .filter(Boolean);
+                const title = lines[0] || chapterFile.replace(/\.txt$/i, "");
+                const bodyLines = lines
+                    .slice(1)
+                    .filter((l) => !l.startsWith("==="));
+
+                chapTitle.textContent = title;
+                linesContainer.innerHTML = "";
+
+                bodyLines.forEach((text, idx) => {
+                    const p = document.createElement("p");
+                    p.className = "novel-line";
+                    p.textContent = text;
+                    if (idx === flaggedLine) p.classList.add("flagged");
+
+                    p.addEventListener("click", async () => {
+                        if (!flagMode) return;
+                        document
+                            .querySelectorAll(".novel-line.flagged")
+                            .forEach((el) => el.classList.remove("flagged"));
+                        p.classList.add("flagged");
+                        toggleFlagMode(false);
+
+                        await sb.from("reading_progress").upsert({
+                            novel_id: currentNovel,
+                            source: currentSource,
+                            chapter_file: chapterFile,
+                            line_idx: idx,
+                        });
+                    });
+
+                    linesContainer.appendChild(p);
+                });
+
+                if (flaggedLine >= 0 && linesContainer.children[flaggedLine]) {
+                    linesContainer.children[flaggedLine].scrollIntoView({
+                        behavior: "smooth",
+                        block: "center",
+                    });
+                } else {
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                }
+
+                // Load matching multi-voice MP3 if available
+                const mp3Name = chapterFile.replace(/\.txt$/i, ".mp3");
+                const mp3Url = sb.storage
+                    .from(BUCKET)
+                    .getPublicUrl(
+                        `audio/${currentSource}/${currentNovel}/${mp3Name}`,
+                    ).data.publicUrl;
+                chapterAudio.src = mp3Url;
+                chapterAudio.playbackRate = parseFloat(audioSpeed.value);
+
+                fetch(mp3Url, { method: "HEAD" })
+                    .then((r) => {
+                        audioStatus.textContent = r.ok
+                            ? "Multi-voice MP3 ready"
+                            : "No MP3 yet (open Audio Studio)";
+                    })
+                    .catch(() => {
+                        audioStatus.textContent =
+                            "No MP3 yet (open Audio Studio)";
+                    });
+            }
+
+            function toggleFlagMode(state) {
+                flagMode = state;
+                document.body.classList.toggle("flag-mode-active", flagMode);
+                flagBtn.classList.toggle("active", flagMode);
+                flagBtn.textContent = flagMode
+                    ? "Click any line..."
+                    : "🚩 Flag Line";
+            }
+
+            sourceSelector.addEventListener("change", loadNovels);
+            novelDropdown.addEventListener("change", (e) =>
+                loadChaptersAndJump(e.target.value),
+            );
+            chapterDropdown.addEventListener("change", (e) =>
+                loadChapterByIndex(parseInt(e.target.value, 10), -1),
+            );
+            document
+                .getElementById("prevBtn")
+                .addEventListener("click", () =>
+                    loadChapterByIndex(currentChapterIndex - 1, -1),
+                );
+            document
+                .getElementById("nextBtn")
+                .addEventListener("click", () =>
+                    loadChapterByIndex(currentChapterIndex + 1, -1),
+                );
+            flagBtn.addEventListener("click", () => toggleFlagMode(!flagMode));
+
+            document
+                .getElementById("skipBackBtn")
+                .addEventListener("click", () => {
+                    chapterAudio.currentTime = Math.max(
+                        0,
+                        chapterAudio.currentTime - 10,
+                    );
+                });
+            document
+                .getElementById("skipFwdBtn")
+                .addEventListener("click", () => {
+                    chapterAudio.currentTime = chapterAudio.currentTime + 10;
+                });
+            audioSpeed.addEventListener("input", (e) => {
+                const rate = parseFloat(e.target.value);
+                chapterAudio.playbackRate = rate;
+                speedVal.textContent = `${rate.toFixed(2)}x`;
+                localStorage.setItem("reader_audio_speed", rate.toFixed(2));
+            });
+
+            // Theme, font & size persistence
+            document
+                .getElementById("themeSelector")
+                .addEventListener("change", (e) => {
+                    document.documentElement.setAttribute(
+                        "data-theme",
+                        e.target.value,
+                    );
+                    localStorage.setItem("reader_theme", e.target.value);
+                });
+            document
+                .getElementById("fontSelector")
+                .addEventListener("change", (e) => {
+                    document.documentElement.setAttribute(
+                        "data-font",
+                        e.target.value,
+                    );
+                    localStorage.setItem("reader_font", e.target.value);
+                });
+            document.getElementById("sizeUp").addEventListener("click", () => {
+                fontSize = Math.min(32, fontSize + 1);
+                document.documentElement.style.setProperty(
+                    "--font-size",
+                    `${fontSize}px`,
+                );
+            });
+            document
+                .getElementById("sizeDown")
+                .addEventListener("click", () => {
+                    fontSize = Math.max(14, fontSize - 1);
+                    document.documentElement.style.setProperty(
+                        "--font-size",
+                        `${fontSize}px`,
+                    );
+                });
+
+            const savedTheme = localStorage.getItem("reader_theme");
+            if (savedTheme) {
+                document.documentElement.setAttribute("data-theme", savedTheme);
+                document.getElementById("themeSelector").value = savedTheme;
+            }
+            const savedFont = localStorage.getItem("reader_font");
+            if (savedFont) {
+                document.documentElement.setAttribute("data-font", savedFont);
+                document.getElementById("fontSelector").value = savedFont;
+            }
+            const savedSpeed = localStorage.getItem("reader_audio_speed");
+            if (savedSpeed) {
+                audioSpeed.value = savedSpeed;
+                speedVal.textContent = `${parseFloat(savedSpeed).toFixed(2)}x`;
+            }
+
+            loadNovels();
+        </script>
+    </body>
+</html>
