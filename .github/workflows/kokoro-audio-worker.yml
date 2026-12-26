@@ -1,0 +1,46 @@
+name: Kokoro Headless Audio Worker
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Optional: auto-check Supabase for pending jobs every 30 minutes (remove if you only want manual/button triggers)
+    - cron: "*/30 * * * *"
+
+concurrency:
+  group: kokoro-audio-worker
+  cancel-in-progress: false
+
+jobs:
+  synthesize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Cache Kokoro ONNX models
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/kokoro_models
+          key: kokoro-onnx-v1.1-models
+
+      - name: Install Python dependencies
+        run: |
+          pip install -q supabase google-genai pydub soundfile kokoro-onnx onnxruntime
+
+      - name: Run Kokoro Audio Worker
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python audio-worker/gh_kokoro_worker.py
