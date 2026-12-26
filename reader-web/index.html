@@ -312,6 +312,7 @@
             <button id="skipBackBtn">⏪ -10s</button>
             <audio id="chapterAudio" controls preload="none"></audio>
             <button id="skipFwdBtn">⏩ +10s</button>
+  <a id="downloadMp3Btn" class="studio-btn" href="#" download style="display:none;">⬇️ MP3</a>
             <div class="speed-container">
                 <label for="audioSpeed">Speed:</label>
                 <input
@@ -500,7 +501,7 @@
                 fetch(mp3Url, { method: "HEAD" })
                     .then((r) => {
                         audioStatus.textContent = r.ok
-                            ? "Multi-voice MP3 ready"
+                            ? "AI Audiobook ready"
                             : "No MP3 yet (open Audio Studio)";
                     })
                     .catch(() => {
